@@ -8,6 +8,9 @@ on:
     branches: [main]
     paths: ["app/**", ".github/workflows/android-apk.yml"]
 
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -42,3 +45,13 @@ jobs:
           name: KayakSeguro-apk
           path: app/android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
+      - name: Publicar versión descargable
+        working-directory: app/android/app/build/outputs/apk/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app-release.apk KayakSeguro.apk
+          gh release create "v0.3.${{ github.run_number }}" KayakSeguro.apk \
+            --repo "${{ github.repository }}" --target "${{ github.sha }}" --latest \
+            --title "Kayak Seguro 0.3 (compilación ${{ github.run_number }})" \
+            --notes "APK de prueba para Android. Descárgalo en el teléfono y ábrelo para instalarlo."
