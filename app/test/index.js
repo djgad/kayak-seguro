@@ -1,0 +1,6 @@
+// Punto de entrada para `node --test test/` (Node 22 trata "test/" como módulo y carga este archivo).
+// Carga todas las pruebas de la carpeta.
+'use strict';
+require('./logic.test.js');
+require('./v2.test.js');
+require('./supabase.test.js');

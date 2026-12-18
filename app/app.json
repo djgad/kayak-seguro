@@ -1,0 +1,64 @@
+{
+  "expo": {
+    "name": "Kayak Seguro",
+    "slug": "kayak-seguro",
+    "version": "0.3.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0B2545",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "package": "cl.kayakseguro.app",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
+        "POST_NOTIFICATIONS",
+        "VIBRATE"
+      ],
+      "versionCode": 3
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "@react-native-community/datetimepicker",
+      "expo-web-browser",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Kayak Seguro usa tu ubicación durante el zarpe, también con la pantalla apagada, para registrar tu ruta y avisar a tus contactos de emergencia si no confirmas tu regreso.",
+          "locationWhenInUsePermission": "Kayak Seguro usa tu ubicación para marcar tu zarpe y mostrarte en el mapa junto a los kayakistas cercanos.",
+          "locationAlwaysPermission": "Kayak Seguro usa tu ubicación durante el zarpe, también con la pantalla apagada, para registrar tu ruta.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#FF8A00"
+        }
+      ]
+    ],
+    "scheme": "kayakseguro",
+    "extra": {
+      "supabaseUrl": "https://kabkymlydmbryshwdscz.supabase.co",
+      "supabaseAnonKey": "sb_publishable_SwZkc_8QjaD-I3vXU-7JYQ_WGMKHd_O",
+      "googleAndroidClientId": "",
+      "googleWebClientId": "",
+      "tileUrl": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+      "tileAttribution": "© OpenStreetMap"
+    }
+  }
+}

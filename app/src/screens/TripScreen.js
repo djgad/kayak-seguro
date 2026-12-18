@@ -1,0 +1,416 @@
+// Pantalla "en el mar": mapa en vivo, cuenta regresiva a la hora estimada de arribo, posición UTM y acciones.
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Dimensions, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, Text, View } from 'react-native';
+import { useKeepAwake } from 'expo-keep-awake';
+import KayakMap from '../components/MapView';
+import { Badge, Banner, BigButton, Card } from '../components/ui';
+import { ConnectionBadge } from '../components/Alerts';
+import SosButton from '../components/SosButton';
+import WeatherCard from '../components/WeatherCard';
+import { colors, sizes } from '../theme';
+import { api, supabaseUrl } from '../data';
+import { formatUTM } from '../lib/utm';
+import { SENSITIVITY_LABELS } from '../capsizeLogic';
+import {
+  buildWhatsAppMessage,
+  countdownTarget,
+  countdownTone,
+  emergencyReasonText,
+  formatClock,
+  formatClockDay,
+  formatCountdown,
+  formatLatLon,
+  formatPhone,
+  statusInfo,
+  whatsappUrl,
+} from '../logic';
+
+const TONE = {
+  normal: { bg: colors.navy, fg: colors.white, label: null },
+  alarm: { bg: colors.orange, fg: colors.navy, label: '¡Confirma que estás bien!' },
+  overdue: { bg: colors.red, fg: colors.white, label: null },
+  returning: { bg: colors.green, fg: colors.white, label: null },
+  arrivalCheck: { bg: colors.orange, fg: colors.navy, label: '¿Ya llegaste? Marca tu llegada' },
+};
+
+function catchMarker(c) {
+  return {
+    lat: c.lat,
+    lon: c.lon,
+    label: `${c.species} ${c.sizeCm} cm`,
+    sub: `${formatClock(c.t)}${c.released ? ' · devuelto' : ''}${c.pending ? ' · pendiente' : ''}`,
+    pending: !!c.pending,
+  };
+}
+
+export default function TripScreen({
+  trip,
+  user,
+  contacts,
+  myPos,
+  track,
+  kayakers,
+  connected,
+  queued,
+  trackingNote,
+  now,
+  mapFocus,
+  busy,
+  onConfirm,
+  onConfirmNewEta,
+  onArrive,
+  onBack,
+  // v2
+  catches,
+  offlineRanges,
+  sosPending,
+  onSos,
+  onShowSosPending,
+  onSafe,
+  onCall137,
+  onShowEmergency,
+  capsize,
+  onCapsizeChange,
+  onAddCatch,
+  onOfflineMaps,
+}) {
+  useKeepAwake();
+  const mapRef = useRef(null);
+  const [follow, setFollow] = useState(true);
+  const [showWa, setShowWa] = useState(false);
+  const [weather, setWeather] = useState(trip.weatherAtDeparture || null);
+  const [weatherFresh, setWeatherFresh] = useState(false);
+  const [weatherLoading, setWeatherLoading] = useState(false);
+  const [weatherError, setWeatherError] = useState(null);
+  const [showWeather, setShowWeather] = useState(false);
+
+  useEffect(() => {
+    if (mapFocus && mapRef.current) {
+      setFollow(false);
+      // pequeño retardo por si el WebView recién se está montando
+      const t = setTimeout(() => mapRef.current && mapRef.current.focus(mapFocus.lat, mapFocus.lon, mapFocus.label), 800);
+      return () => clearTimeout(t);
+    }
+    return undefined;
+  }, [mapFocus]);
+
+  const me = useMemo(() => (myPos ? { lat: myPos.lat, lon: myPos.lon, accuracy: myPos.accuracy } : null), [myPos]);
+  const lastPos = myPos || (trip.lastPosition && typeof trip.lastPosition.lat === 'number' ? trip.lastPosition : null);
+  const utm = lastPos ? formatUTM(lastPos.lat, lastPos.lon) : null;
+
+  const toneKey = countdownTone(trip, now);
+  const tone = TONE[toneKey] || TONE.normal;
+  const target = countdownTarget(trip);
+  const cd = formatCountdown(target.at.getTime() - now.getTime());
+  const st = statusInfo(trip.status);
+  const emergency = trip.status === 'emergency';
+  const returning = trip.status === 'returning';
+  let toneLabel = tone.label || target.label;
+  if (toneKey === 'overdue') toneLabel = emergency ? 'Emergencia activada' : target.kind === 'return' ? 'Pasó tu plazo para marcar llegada' : 'Pasó tu hora estimada de arribo';
+  const catchMarkers = useMemo(() => (catches || []).filter((c) => typeof c.lat === 'number').map(catchMarker), [catches]);
+
+  const refreshWeather = async () => {
+    setShowWeather(true);
+    if (!lastPos) {
+      setWeatherError('Esperando posición GPS.');
+      return;
+    }
+    setWeatherLoading(true);
+    setWeatherError(null);
+    try {
+      const until = returning && trip.returnDeadline ? trip.returnDeadline : trip.eta;
+      const w = await api.weather(lastPos.lat, lastPos.lon, until);
+      setWeather(w && w.current ? w : null);
+      setWeatherFresh(true);
+    } catch (e) {
+      setWeatherError(e.status === 502 ? 'El servicio de pronóstico no respondió.' : e.message);
+    } finally {
+      setWeatherLoading(false);
+    }
+  };
+
+  const messageText = () =>
+    buildWhatsAppMessage({
+      name: (user && user.name) || trip.userName,
+      utm,
+      lat: lastPos ? lastPos.lat : undefined,
+      lon: lastPos ? lastPos.lon : undefined,
+      positionTime: lastPos ? lastPos.t : undefined,
+      departedAt: trip.departedAt,
+      eta: trip.eta,
+      reportUrl: trip.reportUrl,
+    });
+
+  const openWhatsApp = async (contact) => {
+    setShowWa(false);
+    const url = whatsappUrl(contact.phone, messageText());
+    try {
+      await Linking.openURL(url);
+    } catch {
+      Alert.alert('WhatsApp', 'No se pudo abrir WhatsApp. ¿Está instalado en este teléfono?');
+    }
+  };
+
+  const onWhatsApp = () => {
+    if (!contacts || !contacts.length) {
+      Alert.alert('Sin contactos', 'Agrega contactos de emergencia desde el panel principal.');
+      return;
+    }
+    if (contacts.length === 1) openWhatsApp(contacts[0]);
+    else setShowWa((v) => !v);
+  };
+
+  const sharePosition = () => {
+    Share.share({ message: messageText() }).catch(() => {});
+  };
+
+  const center = () => {
+    setFollow(true);
+    if (me && mapRef.current) mapRef.current.center(me.lat, me.lon, 15);
+  };
+
+  const mapHeight = Math.round(Dimensions.get('window').height * 0.4);
+
+  return (
+    <View style={styles.root}>
+      <View style={styles.top}>
+        <Pressable onPress={onBack} hitSlop={10} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Ir al panel">
+          <Text style={styles.backText}>‹ Panel</Text>
+        </Pressable>
+        <Badge text={st.label} tone={st.tone} />
+        <View style={{ flex: 1 }} />
+        <ConnectionBadge connected={connected} queued={queued} />
+      </View>
+
+      <View style={{ height: mapHeight }}>
+        <KayakMap
+          ref={mapRef}
+          me={me}
+          track={track}
+          kayakers={kayakers}
+          follow={follow}
+          baseUrl={supabaseUrl}
+          catches={catchMarkers}
+          offlineRanges={offlineRanges}
+          onUserMoved={() => setFollow(false)}
+        />
+        <View style={styles.mapButtons} pointerEvents="box-none">
+          <Pressable onPress={center} style={styles.mapBtn} accessibilityRole="button" accessibilityLabel="Centrar en mi posición">
+            <Text style={styles.mapBtnText}>◎ Centrar</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setFollow((f) => !f)}
+            style={[styles.mapBtn, follow && styles.mapBtnOn]}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: follow }}
+          >
+            <Text style={[styles.mapBtnText, follow && styles.mapBtnTextOn]}>Seguir: {follow ? 'sí' : 'no'}</Text>
+          </Pressable>
+        </View>
+      </View>
+
+      <ScrollView contentContainerStyle={styles.body}>
+        {emergency ? (
+          <Card style={styles.emergencyCard}>
+            <Text style={styles.emergencyTitle}>{trip.emergencyReason === 'sos' || trip.emergencyReason === 'vuelco' ? 'SOS enviado' : 'Emergencia activada'}</Text>
+            <Text style={styles.emergencyText}>{emergencyReasonText(trip.emergencyReason)} Tus contactos y los kayakistas cercanos fueron avisados.</Text>
+            <BigButton big variant="success" title="Estoy a salvo (falsa alarma)" subtitle="Elegir nueva hora de arribo" onPress={onSafe} loading={busy} />
+            <BigButton variant="outline" title="Llamar a la Armada (137)" onPress={onCall137} />
+            <BigButton variant="outline" title="Ver aviso a pantalla completa" onPress={onShowEmergency} />
+          </Card>
+        ) : null}
+        {sosPending ? (
+          <Pressable onPress={onShowSosPending}>
+            <Banner tone="danger" text={`SOS sin enviar (sin conexión). Reintentando cada 10 s… Toca para avisar por WhatsApp o llamar al 137.`} />
+          </Pressable>
+        ) : null}
+
+        <View style={[styles.countdown, { backgroundColor: tone.bg }]}>
+          <Text style={[styles.cdLabel, { color: tone.fg }]}>{toneLabel}</Text>
+          <Text style={[styles.cdValue, { color: tone.fg }]}>{cd.text}</Text>
+          {target.kind === 'return' ? (
+            <Text style={[styles.cdSub, { color: tone.fg }]}>Marca "Llegué a tierra" antes de las {formatClockDay(target.at, now)}</Text>
+          ) : (
+            <Text style={[styles.cdSub, { color: tone.fg }]}>Hora estimada de arribo: {formatClockDay(trip.eta, now)}</Text>
+          )}
+        </View>
+
+        <Card>
+          <Text style={styles.label}>Mi posición (UTM)</Text>
+          <Text style={styles.utm}>{utm || 'Esperando GPS…'}</Text>
+          {lastPos ? <Text style={styles.small}>Lat/Lon {formatLatLon(lastPos.lat, lastPos.lon)}</Text> : null}
+          <Text style={styles.small}>
+            Precisión GPS: {myPos && typeof myPos.accuracy === 'number' ? `± ${Math.round(myPos.accuracy)} m` : '—'} · Puntos de la ruta: {track.length}
+          </Text>
+          {trackingNote ? <Text style={styles.note}>{trackingNote}</Text> : null}
+        </Card>
+
+        {!emergency && !returning ? (
+          <BigButton big variant="success" title="Estoy bien, voy de regreso" onPress={onConfirm} loading={busy} />
+        ) : null}
+        {!emergency ? (
+          <BigButton
+            variant="secondary"
+            title="Necesito más tiempo"
+            subtitle={returning ? 'Elegir nueva hora de llegada' : 'Confirmar y elegir nueva hora de arribo'}
+            onPress={onConfirmNewEta}
+            disabled={busy}
+          />
+        ) : null}
+        <BigButton big variant="primary" title="Llegué a tierra" onPress={onArrive} disabled={busy} />
+
+        <BigButton big variant="secondary" title="🐟 Registrar captura" subtitle="Bitácora privada" onPress={onAddCatch} />
+        {catches && catches.length ? (
+          <Card>
+            <Text style={styles.label}>Capturas de este zarpe ({catches.length}) · privado</Text>
+            {catches.map((c) => (
+              <Text key={c.id} style={styles.catchLine}>
+                • {formatClock(c.t)} {c.species} {c.sizeCm} cm
+                {typeof c.weightKg === 'number' ? ` · ${String(c.weightKg).replace('.', ',')} kg` : ''}
+                {c.released ? ' · devuelto' : ''}
+                {c.pending ? ' · pendiente de envío' : ''}
+              </Text>
+            ))}
+            <Text style={styles.small}>Sólo tú las ves en tu mapa. No van en el informe de emergencia.</Text>
+          </Card>
+        ) : null}
+
+        <BigButton variant="whatsapp" title="Avisar por WhatsApp" subtitle="Respaldo manual con tu posición" onPress={onWhatsApp} />
+        {showWa ? (
+          <Card>
+            <Text style={styles.label}>¿A quién avisar?</Text>
+            {contacts.map((c, i) => (
+              <BigButton key={`${c.phone}-${i}`} variant="outline" title={c.name} subtitle={formatPhone(c.phone)} onPress={() => openWhatsApp(c)} />
+            ))}
+          </Card>
+        ) : null}
+        <BigButton variant="outline" title="Compartir posición" onPress={sharePosition} />
+
+        <View style={styles.row}>
+          <BigButton variant="outline" title="Ver pronóstico" onPress={refreshWeather} loading={weatherLoading} style={styles.half} />
+          <BigButton variant="outline" title="Mapas sin conexión" onPress={onOfflineMaps} style={styles.half} />
+        </View>
+        {showWeather || weatherLoading ? (
+          <WeatherCard
+            weather={weather}
+            loading={weatherLoading}
+            error={weatherError}
+            title={weatherFresh ? 'Pronóstico actualizado' : 'Pronóstico al zarpar'}
+          />
+        ) : null}
+
+        <Card>
+          <View style={styles.switchRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.switchTitle}>Detección de vuelco</Text>
+              <Text style={styles.small}>Golpe fuerte o teléfono dado vuelta → "¿Estás bien?" por 60 s; sin respuesta se envía SOS.</Text>
+            </View>
+            <Switch
+              value={!!(capsize && capsize.enabled)}
+              onValueChange={(v) => onCapsizeChange && onCapsizeChange({ enabled: v })}
+              trackColor={{ true: colors.green, false: colors.border }}
+              thumbColor={colors.white}
+              style={styles.switch}
+            />
+          </View>
+          {capsize && capsize.enabled ? (
+            <View style={styles.sensRow}>
+              <Text style={styles.small}>Sensibilidad: </Text>
+              {['baja', 'media', 'alta'].map((k) => (
+                <Pressable
+                  key={k}
+                  onPress={() => onCapsizeChange && onCapsizeChange({ sensitivity: k })}
+                  style={[styles.sens, capsize.sensitivity === k && styles.sensOn]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: capsize.sensitivity === k }}
+                >
+                  <Text style={[styles.sensText, capsize.sensitivity === k && styles.sensTextOn]}>{SENSITIVITY_LABELS[k]}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+          <Text style={styles.note}>
+            {capsize && capsize.unavailable
+              ? 'Este teléfono no tiene acelerómetro disponible.'
+              : 'Sólo funciona con la app abierta en pantalla (en Expo Go no funciona en segundo plano).'}
+          </Text>
+        </Card>
+
+        {kayakers.length ? (
+          <Text style={styles.small}>Kayakistas cerca: {kayakers.length}</Text>
+        ) : (
+          <Text style={styles.small}>No hay otros kayakistas con zarpe activo cerca.</Text>
+        )}
+      </ScrollView>
+
+      <View style={styles.sosBar}>
+        <SosButton onActivate={onSos} pendingText={sosPending ? 'SOS en cola: reintentando…' : emergency ? 'Emergencia activa' : null} />
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.bg },
+  top: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.navy,
+    paddingHorizontal: 12,
+    minHeight: 60,
+    gap: 8,
+  },
+  backBtn: { minHeight: 48, justifyContent: 'center', paddingRight: 6 },
+  backText: { color: colors.orange, fontSize: 20, fontWeight: '900' },
+  mapButtons: { position: 'absolute', right: 10, top: 10, alignItems: 'flex-end' },
+  mapBtn: {
+    minHeight: 52,
+    minWidth: 120,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: colors.white,
+    borderWidth: 2,
+    borderColor: colors.navy,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+    elevation: 3,
+  },
+  mapBtnOn: { backgroundColor: colors.navy },
+  mapBtnText: { fontSize: 17, fontWeight: '900', color: colors.navy },
+  mapBtnTextOn: { color: colors.white },
+  body: { padding: sizes.pad, paddingBottom: 48 },
+  countdown: { borderRadius: sizes.radius, padding: 16, alignItems: 'center', marginBottom: 6 },
+  cdLabel: { fontSize: sizes.font, fontWeight: '800' },
+  cdValue: { fontSize: 58, fontWeight: '900', fontVariant: ['tabular-nums'], letterSpacing: 1 },
+  cdSub: { fontSize: sizes.font, fontWeight: '700' },
+  label: { fontSize: sizes.fontSmall, fontWeight: '800', color: colors.textSoft, textTransform: 'uppercase', marginBottom: 4 },
+  utm: { fontSize: 20, fontWeight: '900', color: colors.navy },
+  small: { fontSize: sizes.fontSmall, color: colors.textSoft, marginTop: 4 },
+  note: { fontSize: sizes.fontSmall, color: '#8A5A00', fontWeight: '800', marginTop: 8 },
+  emergencyCard: { backgroundColor: colors.redSoft, borderColor: colors.red, borderWidth: 3 },
+  emergencyTitle: { fontSize: 26, fontWeight: '900', color: colors.red },
+  emergencyText: { fontSize: sizes.font, fontWeight: '700', color: colors.redDark, marginVertical: 6, lineHeight: 24 },
+  catchLine: { fontSize: sizes.font, color: colors.text, fontWeight: '600', marginVertical: 2 },
+  row: { flexDirection: 'row', justifyContent: 'space-between' },
+  half: { flex: 1, marginHorizontal: 3 },
+  switchRow: { flexDirection: 'row', alignItems: 'center' },
+  switchTitle: { fontSize: 20, fontWeight: '900', color: colors.navy },
+  switch: { transform: [{ scaleX: 1.3 }, { scaleY: 1.3 }], marginLeft: 12 },
+  sensRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginTop: 8 },
+  sens: {
+    minHeight: 48,
+    paddingHorizontal: 16,
+    borderRadius: 24,
+    borderWidth: 2,
+    borderColor: colors.navy,
+    justifyContent: 'center',
+    marginRight: 6,
+    marginTop: 4,
+    backgroundColor: colors.white,
+  },
+  sensOn: { backgroundColor: colors.navy },
+  sensText: { fontSize: 17, fontWeight: '800', color: colors.navy },
+  sensTextOn: { color: colors.white },
+  sosBar: { padding: 10, backgroundColor: colors.navy },
+});

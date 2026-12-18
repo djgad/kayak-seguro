@@ -1,0 +1,153 @@
+// Alarmas a pantalla completa: la propia ("¿Todo bien en el mar?") y la de un kayakista cercano en emergencia.
+import React, { useEffect } from 'react';
+import { Modal, ScrollView, StyleSheet, Text, Vibration, View } from 'react-native';
+import { BigButton } from './ui';
+import { colors } from '../theme';
+import { emergencyReasonShort, emergencyReasonText, formatClock, formatCountdown, formatDistance, nearbyEmergencyTitle } from '../logic';
+
+const ALARM_PATTERN = [0, 800, 500, 800, 500, 800, 1500];
+
+function useLoopVibration(active, pattern) {
+  useEffect(() => {
+    if (!active) return undefined;
+    Vibration.vibrate(pattern, true);
+    return () => Vibration.cancel();
+  }, [active, pattern]);
+}
+
+// mode: 'confirm' (¿Todo bien en el mar?) | 'arrival_check' (¿Ya llegaste a tierra?) | 'emergency'
+export function AlarmModal({ visible, mode, trip, now, onConfirm, onConfirmNewEta, onArrive, onSafe, onCall137, onHide, onSnooze, busy }) {
+  useLoopVibration(visible, ALARM_PATTERN);
+  if (!trip) return null;
+  const emergency = mode === 'emergency';
+  const arrival = mode === 'arrival_check';
+  const target = arrival && trip.returnDeadline ? trip.returnDeadline : trip.eta;
+  const cd = formatCountdown(new Date(target).getTime() - now.getTime());
+  let title = '¿Todo bien en el mar?';
+  let text = `Tu hora estimada de arribo es a las ${formatClock(trip.eta)}. Si no confirmas, se avisará a tus contactos de emergencia y a los kayakistas cercanos.`;
+  if (arrival) {
+    title = '¿Ya llegaste a tierra?';
+    text = `Confirmaste que volvías. Tienes hasta las ${formatClock(trip.returnDeadline)} para marcar tu llegada; si no, se avisará a tus contactos de emergencia y a los kayakistas cercanos.`;
+  } else if (emergency) {
+    title = trip.emergencyReason === 'sos' || trip.emergencyReason === 'vuelco' ? '¡SOS ENVIADO!' : '¡EMERGENCIA ACTIVADA!';
+    text = `${emergencyReasonText(trip.emergencyReason)} Se avisó a tus contactos de emergencia y a los kayakistas cercanos. Si estás bien, avísalo ahora.`;
+  }
+  return (
+    <Modal visible={visible} animationType="fade" transparent={false} onRequestClose={() => (emergency && onHide ? onHide() : null)} statusBarTranslucent>
+      <View style={[styles.full, { backgroundColor: emergency ? colors.red : colors.orange }]}>
+        <ScrollView contentContainerStyle={styles.scroll}>
+          <Text style={[styles.big, emergency && styles.light]}>{title}</Text>
+          <Text style={[styles.text, emergency && styles.light]}>{text}</Text>
+          {!emergency ? (
+            <Text style={styles.countdown}>{cd.overdue ? `Atrasado ${cd.text}` : `Quedan ${cd.text}`}</Text>
+          ) : null}
+          {mode === 'confirm' ? (
+            <>
+              <BigButton big variant="success" title="Estoy bien, voy de regreso" onPress={onConfirm} loading={busy} />
+              <BigButton variant="secondary" title="Estoy bien, necesito más tiempo" subtitle="Elegir nueva hora de arribo" onPress={onConfirmNewEta} disabled={busy} />
+              <BigButton big variant="outline" title="Llegué a tierra" onPress={onArrive} disabled={busy} />
+            </>
+          ) : null}
+          {arrival ? (
+            <>
+              <BigButton big variant="success" title="Llegué a tierra" onPress={onArrive} loading={busy} />
+              <BigButton variant="secondary" title="Necesito más tiempo" subtitle="Elegir nueva hora de arribo" onPress={onConfirmNewEta} disabled={busy} />
+              <BigButton variant="outline" title="Todavía no llego" subtitle="Recordarme en 5 minutos" onPress={onSnooze} disabled={busy} />
+            </>
+          ) : null}
+          {emergency ? (
+            <>
+              <BigButton big variant="success" title="Estoy a salvo (falsa alarma)" subtitle="Elegir nueva hora de arribo y avisar" onPress={onSafe} loading={busy} />
+              <BigButton big variant="outline" title="Llegué a tierra" onPress={onArrive} disabled={busy} />
+              <BigButton variant="secondary" title="Llamar a la Armada (137)" subtitle="Emergencias Marítimas" onPress={onCall137} />
+              <BigButton variant="outline" title="Ver mapa y opciones" subtitle="Ocultar este aviso" onPress={onHide} />
+            </>
+          ) : null}
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
+// Aviso de un kayakista cercano en emergencia. Si llega `emergency:resolved`, alert.resolved se marca y se pone verde.
+export function EmergencyModal({ alert, onShowMap, onShowReport, onDismiss }) {
+  const resolved = !!(alert && alert.resolved);
+  useLoopVibration(!!alert && !resolved, [0, 1000, 400, 1000, 400]);
+  if (!alert) return null;
+  const pos = alert.lastPosition || {};
+  if (resolved) {
+    const r = alert.resolved;
+    return (
+      <Modal visible animationType="fade" onRequestClose={onDismiss} statusBarTranslucent>
+        <View style={[styles.full, { backgroundColor: colors.green }]}>
+          <ScrollView contentContainerStyle={styles.scroll}>
+            <Text style={[styles.tag, styles.light]}>EMERGENCIA RESUELTA</Text>
+            <Text style={[styles.big, styles.light]}>
+              ✅ {alert.userName || 'El kayakista'} {r.reason === 'safe' ? 'está a salvo (falsa alarma)' : 'llegó bien a tierra'}
+            </Text>
+            {r.arrivedAt ? <Text style={[styles.text, styles.light]}>Llegó a las {formatClock(r.arrivedAt)}.</Text> : null}
+            <BigButton big variant="outline" title="Cerrar aviso" onPress={onDismiss} />
+          </ScrollView>
+        </View>
+      </Modal>
+    );
+  }
+  return (
+    <Modal visible animationType="fade" onRequestClose={onDismiss} statusBarTranslucent>
+      <View style={[styles.full, { backgroundColor: colors.red }]}>
+        <ScrollView contentContainerStyle={styles.scroll}>
+          <Text style={[styles.tag, styles.light]}>KAYAKISTA CERCANO EN EMERGENCIA · {emergencyReasonShort(alert.reason).toUpperCase()}</Text>
+          <Text style={[styles.big, styles.light]}>{nearbyEmergencyTitle(alert.userName, alert.reason)}</Text>
+          {alert.eta ? <Text style={[styles.text, styles.light]}>Hora estimada de arribo: {formatClock(alert.eta)}</Text> : null}
+          <View style={styles.box}>
+            <Text style={styles.boxLabel}>Última posición (UTM)</Text>
+            <Text style={styles.boxValue}>{pos.utmText || '—'}</Text>
+            {typeof pos.lat === 'number' ? (
+              <Text style={styles.boxSmall}>
+                Lat/Lon {pos.lat.toFixed(6)}, {pos.lon.toFixed(6)}
+              </Text>
+            ) : null}
+            {typeof alert.distanceM === 'number' ? (
+              <Text style={styles.boxDistance}>A {formatDistance(alert.distanceM)} de ti</Text>
+            ) : null}
+          </View>
+          <BigButton big variant="primary" title="Ver en el mapa" onPress={onShowMap} />
+          {alert.reportUrl ? <BigButton variant="secondary" title="Ver informe" onPress={onShowReport} /> : null}
+          <BigButton variant="outline" title="Cerrar aviso" onPress={onDismiss} />
+          <Text style={[styles.small, styles.light]}>Si puedes ayudar sin ponerte en riesgo, acércate. Emergencias marítimas: 137.</Text>
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
+export function ConnectionBadge({ connected, queued }) {
+  return (
+    <View style={[styles.conn, { backgroundColor: connected ? colors.greenSoft : colors.amberSoft }]}>
+      <View style={[styles.dot, { backgroundColor: connected ? colors.green : colors.amber }]} />
+      <Text style={[styles.connText, { color: connected ? colors.green : '#8A5A00' }]}>
+        {connected ? 'Conectado' : 'Sin conexión — guardando puntos'}
+        {queued > 0 ? ` (${queued} pendientes)` : ''}
+      </Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  full: { flex: 1 },
+  scroll: { padding: 22, paddingTop: 56, paddingBottom: 40 },
+  big: { fontSize: 34, fontWeight: '900', color: colors.navy, marginBottom: 14 },
+  tag: { fontSize: 16, fontWeight: '900', letterSpacing: 1, marginBottom: 8 },
+  text: { fontSize: 20, fontWeight: '600', color: colors.navy, marginBottom: 14, lineHeight: 27 },
+  countdown: { fontSize: 30, fontWeight: '900', color: colors.navy, marginBottom: 18, fontVariant: ['tabular-nums'] },
+  light: { color: colors.white },
+  small: { fontSize: 16, marginTop: 14, fontWeight: '600' },
+  box: { backgroundColor: colors.white, borderRadius: 14, padding: 16, marginBottom: 14 },
+  boxLabel: { fontSize: 15, fontWeight: '800', color: colors.textSoft },
+  boxValue: { fontSize: 20, fontWeight: '900', color: colors.navy, marginTop: 4 },
+  boxSmall: { fontSize: 15, color: colors.textSoft, marginTop: 4 },
+  boxDistance: { fontSize: 22, fontWeight: '900', color: colors.red, marginTop: 8 },
+  conn: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, alignSelf: 'flex-start' },
+  dot: { width: 12, height: 12, borderRadius: 6, marginRight: 8 },
+  connText: { fontSize: 15, fontWeight: '800' },
+});

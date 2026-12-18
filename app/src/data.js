@@ -1,0 +1,356 @@
+// Capa de datos: la app habla SÓLO con Supabase (Auth, tablas con RLS, RPC, Realtime y Edge Functions).
+// Expone `api` con las mismas funciones y respuestas que usaban las pantallas con el servidor Node
+// (CONTRACT.md), y reemplaza Socket.io por Realtime + avisos (tabla alerts) con sondeo de respaldo cada 15 s.
+import { supabase, supabaseUrl, supabaseAnonKey, isConfigured } from './supabase';
+import {
+  ApiError,
+  alertToEvent,
+  authError,
+  catchToRow,
+  fixTrip,
+  isAlertFresh,
+  mapKayaker,
+  rowToCatch,
+  rowToTrip,
+  toApiError,
+} from './supabaseLogic';
+import { createWeather } from './weatherLogic';
+
+export { ApiError, isConfigured, supabaseUrl };
+
+const POLL_MS = 15000;
+const ONLINE_WINDOW_MS = 45000;
+
+function ensure() {
+  if (!supabase) throw new ApiError('Falta configurar Supabase en la app (app.json → expo.extra.supabaseUrl y supabaseAnonKey).', 0);
+}
+
+// ---------- Estado de conexión (Realtime suscrito o una solicitud exitosa reciente) ----------
+const statusListeners = new Set();
+let realtimeOk = false;
+let lastOkAt = 0;
+let lastConnected = false;
+
+function emitStatus() {
+  const c = realtimeOk || Date.now() - lastOkAt < ONLINE_WINDOW_MS;
+  if (c !== lastConnected) {
+    lastConnected = c;
+    statusListeners.forEach((fn) => fn(c));
+  }
+}
+function markOk() {
+  lastOkAt = Date.now();
+  emitStatus();
+}
+function markFail(err) {
+  if (err && err.status === 0) {
+    lastOkAt = 0;
+    emitStatus();
+  }
+}
+
+export function onConnectionStatus(fn) {
+  statusListeners.add(fn);
+  fn(lastConnected);
+  return () => statusListeners.delete(fn);
+}
+export const isRealtimeConnected = () => realtimeOk;
+
+async function run(promise) {
+  ensure();
+  let res;
+  try {
+    res = await promise;
+  } catch (e) {
+    const err = toApiError({ message: String((e && e.message) || e) }, 0);
+    markFail(err);
+    throw err;
+  }
+  if (res.error) {
+    const err = toApiError(res.error, res.status);
+    markFail(err);
+    throw err;
+  }
+  markOk();
+  return res.data;
+}
+
+const rpc = (fn, args) => run(supabase.rpc(fn, args || {}));
+
+async function currentUserId() {
+  ensure();
+  const { data } = await supabase.auth.getSession();
+  const id = data && data.session && data.session.user && data.session.user.id;
+  if (!id) throw new ApiError('Tu sesión expiró. Vuelve a ingresar.', 401);
+  return id;
+}
+
+// ---------- Autenticación ----------
+function publicUser(u, name) {
+  if (!u) return null;
+  const meta = u.user_metadata || {};
+  return {
+    id: u.id,
+    name: name || meta.name || meta.full_name || (u.email ? u.email.split('@')[0] : ''),
+    email: u.email,
+    provider: (u.app_metadata && u.app_metadata.provider) || 'email',
+    createdAt: u.created_at,
+  };
+}
+
+async function authCall(promise) {
+  ensure();
+  let res;
+  try {
+    res = await promise;
+  } catch (e) {
+    throw authError({ message: String((e && e.message) || e) });
+  }
+  if (res.error) throw authError(res.error);
+  markOk();
+  return res.data;
+}
+
+export const auth = {
+  async signUp(name, email, password) {
+    const data = await authCall(supabase.auth.signUp({ email, password, options: { data: { name } } }));
+    if (!data.session) return { needsConfirmation: true, user: publicUser(data.user, name) };
+    return { token: data.session.access_token, user: publicUser(data.user, name) };
+  },
+  async signIn(email, password) {
+    const data = await authCall(supabase.auth.signInWithPassword({ email, password }));
+    return { token: data.session.access_token, user: publicUser(data.user) };
+  },
+  async signInWithGoogle(idToken, nonce) {
+    const data = await authCall(supabase.auth.signInWithIdToken({ provider: 'google', token: idToken, nonce: nonce || undefined }));
+    return { token: data.session.access_token, user: publicUser(data.user) };
+  },
+  async signOut() {
+    if (!supabase) return;
+    try {
+      await supabase.auth.signOut({ scope: 'local' });
+    } catch {}
+  },
+  async getSession() {
+    if (!supabase) return null;
+    try {
+      const { data } = await supabase.auth.getSession();
+      return (data && data.session) || null;
+    } catch {
+      return null;
+    }
+  },
+  onChange(fn) {
+    if (!supabase) return () => {};
+    const { data } = supabase.auth.onAuthStateChange((event, session) => fn(event, session));
+    return () => data.subscription.unsubscribe();
+  },
+};
+
+// Prueba de conexión: el endpoint de salud de Supabase Auth (con la clave pública)
+export async function testConnection() {
+  if (!isConfigured) return { reachable: false, error: 'Supabase no está configurado en app.json' };
+  const started = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(`${supabaseUrl}/auth/v1/health`, { headers: { apikey: supabaseAnonKey }, signal: controller.signal });
+    return { reachable: res.ok, status: res.status, ms: Date.now() - started, error: res.ok ? null : `Respondió con código ${res.status}` };
+  } catch (e) {
+    return { reachable: false, error: e && e.name === 'AbortError' ? 'Tiempo de espera agotado' : 'Sin respuesta' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ---------- Viento y oleaje: Edge Function "weather" y, si no responde, Open-Meteo directo ----------
+let directWeather = null;
+async function weatherDirect(lat, lon, until) {
+  directWeather = directWeather || createWeather({
+    config: { weatherMode: 'live', weatherWindCautionKn: 12, weatherWindDangerKn: 18, weatherGustDangerKn: 25, weatherWaveCautionM: 1.5, weatherWaveDangerM: 2.5, weatherCacheMinutes: 15 },
+  });
+  return directWeather.get({ lat, lon, until });
+}
+
+async function weather(lat, lon, until) {
+  ensure();
+  const { data } = await supabase.auth.getSession();
+  const token = data && data.session ? data.session.access_token : supabaseAnonKey;
+  const qs = `lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}${until ? `&until=${encodeURIComponent(until)}` : ''}`;
+  let fnError = null;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    const res = await fetch(`${supabaseUrl}/functions/v1/weather?${qs}`, {
+      headers: { Authorization: `Bearer ${token}`, apikey: supabaseAnonKey, Accept: 'application/json' },
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+    const body = await res.json().catch(() => null);
+    if (res.ok && body && body.current) {
+      markOk();
+      return body;
+    }
+    if (res.status === 400) throw new ApiError((body && body.message) || 'Datos inválidos para el pronóstico.', 400, body);
+    fnError = new ApiError((body && body.message) || `La función de pronóstico respondió ${res.status}.`, res.status, body);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 400) throw e;
+    fnError = e;
+  }
+  // Respaldo: la función no está publicada, no responde o falló Open-Meteo desde Supabase
+  try {
+    return await weatherDirect(lat, lon, until);
+  } catch (e) {
+    throw e instanceof ApiError ? e : new ApiError((fnError && fnError.message) || 'No se pudo obtener el pronóstico.', 502);
+  }
+}
+
+// ---------- API con la misma forma que el servidor Node ----------
+const fix = (t) => fixTrip(t, supabaseUrl);
+
+export const api = {
+  async me() {
+    const r = await rpc('kayak_me');
+    return { user: r.user, contacts: r.contacts || [], activeTrip: fix(r.activeTrip) };
+  },
+  async saveContacts(contacts) {
+    return { contacts: (await rpc('set_contacts', { p_contacts: contacts })) || [] };
+  },
+  async startTrip(eta, lat, lon, weatherObj) {
+    const args = { p_eta: eta, p_lat: typeof lat === 'number' ? lat : null, p_lon: typeof lon === 'number' ? lon : null };
+    if (weatherObj) args.p_weather = weatherObj;
+    return { trip: fix(await rpc('start_trip', args)) };
+  },
+  async activeTrip() {
+    return { trip: fix(await rpc('get_active_trip')) };
+  },
+  async getTrip(id) {
+    return { trip: fix(await rpc('get_trip', { p_trip: id })) };
+  },
+  sendPositions: (id, points) => rpc('add_positions', { p_trip: id, p_points: points }),
+  async confirm(id, newEta) {
+    return { trip: fix(await rpc('confirm_trip', { p_trip: id, p_new_eta: newEta || null })) };
+  },
+  async arrive(id) {
+    return { trip: fix(await rpc('arrive_trip', { p_trip: id })) };
+  },
+  async nearby(lat, lon, radiusKm = 5) {
+    const rows = await rpc('nearby_kayakers', { p_lat: lat, p_lon: lon, p_radius_km: radiusKm });
+    return { kayakers: (rows || []).map(mapKayaker) };
+  },
+  async sos(id, { lat, lon, kind = 'manual', note } = {}) {
+    const hasPos = typeof lat === 'number' && typeof lon === 'number';
+    return {
+      trip: fix(await rpc('sos_trip', { p_trip: id, p_lat: hasPos ? lat : null, p_lon: hasPos ? lon : null, p_kind: kind, p_note: note || null })),
+    };
+  },
+  async safe(id, eta) {
+    return { trip: fix(await rpc('safe_trip', { p_trip: id, p_eta: eta })) };
+  },
+  weather,
+  async addCatch(tripId, data) {
+    const row = catchToRow(tripId, await currentUserId(), data);
+    const saved = await run(supabase.from('catches').insert(row).select().single());
+    return { catch: rowToCatch(saved) };
+  },
+  async tripCatches(tripId) {
+    const rows = await run(supabase.from('catches').select('*').eq('trip_id', tripId).order('t', { ascending: true }));
+    return { catches: (rows || []).map(rowToCatch) };
+  },
+  async deleteCatch(catchId) {
+    const rows = await run(supabase.from('catches').delete().eq('id', catchId).select('id'));
+    if (!rows || !rows.length) throw new ApiError('Captura no encontrada.', 404);
+    return { ok: true };
+  },
+  async trips(limit = 20) {
+    return { trips: (await rpc('my_trip_history', { p_limit: limit })) || [] };
+  },
+  async catches(limit = 200) {
+    const rows = await run(supabase.from('catches').select('*').order('t', { ascending: false }).limit(limit));
+    return { catches: (rows || []).map(rowToCatch) };
+  },
+  // "Mensajes enviados" de mis zarpes (WhatsApp simulados o reales)
+  async outbox(limit = 30) {
+    const rows = await run(
+      supabase.from('outbox').select('id, trip_id, kind, reason, to_name, to_phone, body, status, error, created_at, sent_at').order('id', { ascending: false }).limit(limit),
+    );
+    return { messages: rows || [] };
+  },
+  async settings() {
+    return run(supabase.from('settings').select('*').limit(1).maybeSingle());
+  },
+};
+
+// ---------- Tiempo real: cambios de MI zarpe y MIS avisos (reemplaza Socket.io) ----------
+let channel = null;
+let pollTimer = null;
+let handlers = {};
+let alarmMinutesBefore = 20;
+const processed = new Set();
+
+function dispatchAlert(row) {
+  if (!row || processed.has(row.id) || row.seen_at) return;
+  processed.add(row.id);
+  // Se marca como visto para no mostrarlo de nuevo (ni aquí ni en otro teléfono con la misma cuenta)
+  supabase.from('alerts').update({ seen_at: new Date().toISOString() }).eq('id', row.id).then(() => {}, () => {});
+  if (!isAlertFresh(row)) return;
+  const ev = alertToEvent(row, supabaseUrl);
+  if (!ev) return;
+  if (ev.type === 'trip:alarm' && handlers.onTripAlarm) handlers.onTripAlarm(ev.trip, ev.minutesLeft, ev.kind);
+  else if (ev.type === 'emergency:nearby' && handlers.onEmergencyNearby) handlers.onEmergencyNearby(ev.payload);
+  else if (ev.type === 'emergency:resolved' && handlers.onEmergencyResolved) handlers.onEmergencyResolved(ev.payload);
+}
+
+export async function pollAlerts() {
+  if (!supabase) return;
+  try {
+    const rows = await run(supabase.from('alerts').select('*').is('seen_at', null).order('id', { ascending: true }).limit(50));
+    (rows || []).forEach(dispatchAlert);
+  } catch {}
+}
+
+// handlers: { onConnect, onTripChange(trip), onTripAlarm(trip, minutesLeft, kind), onEmergencyNearby(p), onEmergencyResolved(p), onPoll }
+export function connectRealtime(userId, h = {}) {
+  disconnectRealtime();
+  if (!supabase || !userId) return;
+  handlers = h;
+  api.settings().then((s) => { if (s && typeof s.alarm_minutes_before === 'number') alarmMinutesBefore = s.alarm_minutes_before; }).catch(() => {});
+  channel = supabase
+    .channel(`kayak-${userId}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'trips', filter: `user_id=eq.${userId}` }, (p) => {
+      const row = p && (p.new && p.new.id ? p.new : null);
+      if (row && handlers.onTripChange) handlers.onTripChange(rowToTrip(row, { baseUrl: supabaseUrl, alarmMinutesBefore }));
+    })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'alerts', filter: `recipient_id=eq.${userId}` }, (p) => {
+      if (p && p.new) dispatchAlert(p.new);
+    })
+    .subscribe((status) => {
+      const ok = status === 'SUBSCRIBED';
+      const was = realtimeOk;
+      realtimeOk = ok;
+      emitStatus();
+      if (ok && !was) {
+        pollAlerts();
+        if (handlers.onConnect) handlers.onConnect();
+      }
+    });
+  pollAlerts();
+  pollTimer = setInterval(() => {
+    pollAlerts();
+    emitStatus();
+    if (handlers.onPoll) handlers.onPoll();
+  }, POLL_MS);
+}
+
+export function disconnectRealtime() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = null;
+  if (channel && supabase) {
+    try {
+      supabase.removeChannel(channel);
+    } catch {}
+  }
+  channel = null;
+  handlers = {};
+  realtimeOk = false;
+  emitStatus();
+}

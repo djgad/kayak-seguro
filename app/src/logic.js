@@ -1,0 +1,552 @@
+// Lógica pura de Kayak Seguro (sin imports de React Native) para poder probarla con `node --test`.
+'use strict';
+
+const ALARM_MINUTES_BEFORE = 20;
+const MIN_ETA_MINUTES = 30;
+const MAX_ETA_HOURS = 24;
+
+const pad = (n) => String(n).padStart(2, '0');
+
+// Hora local "HH:MM" (zona horaria del teléfono; en Chile America/Santiago).
+function formatClock(date) {
+  const d = date instanceof Date ? date : new Date(date);
+  if (isNaN(d.getTime())) return '--:--';
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+// "hoy 14:30" / "mañana 02:15" / "18-12 14:30"
+function formatClockDay(date, now = new Date()) {
+  const d = date instanceof Date ? date : new Date(date);
+  if (isNaN(d.getTime())) return '--:--';
+  const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  if (sameDay(d, now)) return `hoy ${formatClock(d)}`;
+  if (sameDay(d, tomorrow)) return `mañana ${formatClock(d)}`;
+  return `${pad(d.getDate())}-${pad(d.getMonth() + 1)} ${formatClock(d)}`;
+}
+
+// Hora sugerida por defecto: ahora + 3 h, redondeada a 5 minutos.
+function defaultEta(now = new Date()) {
+  const d = new Date(now.getTime() + 3 * 3600 * 1000);
+  d.setSeconds(0, 0);
+  d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5);
+  return d;
+}
+
+// El selector entrega sólo hora y minutos. Se aplican sobre la fecha de hoy;
+// si esa hora ya pasó, se asume que es mañana.
+function resolvePickedTime(picked, now = new Date()) {
+  const p = picked instanceof Date ? picked : new Date(picked);
+  const eta = new Date(now.getFullYear(), now.getMonth(), now.getDate(), p.getHours(), p.getMinutes(), 0, 0);
+  if (eta.getTime() <= now.getTime()) eta.setDate(eta.getDate() + 1);
+  return eta;
+}
+
+// Valida la hora estimada de arribo. Devuelve { ok, eta, error }.
+function validateEta(eta, now = new Date()) {
+  const d = eta instanceof Date ? eta : new Date(eta);
+  if (isNaN(d.getTime())) return { ok: false, error: 'Elige una hora estimada de arribo válida.' };
+  const diffMin = (d.getTime() - now.getTime()) / 60000;
+  if (diffMin < MIN_ETA_MINUTES) {
+    return {
+      ok: false,
+      error: `La hora estimada de arribo debe ser al menos ${MIN_ETA_MINUTES} minutos desde ahora (la alarma suena ${ALARM_MINUTES_BEFORE} minutos antes).`,
+    };
+  }
+  if (diffMin > MAX_ETA_HOURS * 60) {
+    return { ok: false, error: `La hora estimada de arribo no puede estar a más de ${MAX_ETA_HOURS} horas.` };
+  }
+  return { ok: true, eta: d };
+}
+
+// Duración como "Xh YYmin" (para resúmenes).
+function formatDuration(ms) {
+  const totalMin = Math.max(0, Math.round(ms / 60000));
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return h > 0 ? `${h} h ${pad(m)} min` : `${m} min`;
+}
+
+// Cuenta regresiva HH:MM:SS. Si ya pasó, overdue = true y el texto lleva "+".
+function formatCountdown(ms) {
+  const overdue = ms < 0;
+  let s = Math.floor(Math.abs(ms) / 1000);
+  const h = Math.floor(s / 3600);
+  s -= h * 3600;
+  const m = Math.floor(s / 60);
+  s -= m * 60;
+  return { text: `${overdue ? '+' : ''}${pad(h)}:${pad(m)}:${pad(s)}`, overdue };
+}
+
+function tripAlarmAt(trip) {
+  if (!trip) return null;
+  if (trip.alarmAt) return new Date(trip.alarmAt);
+  if (!trip.eta) return null;
+  return new Date(new Date(trip.eta).getTime() - ALARM_MINUTES_BEFORE * 60000);
+}
+
+// 'normal' | 'alarm' (ventana de 20 min) | 'overdue' (pasó la hora de arribo) | 'returning' (ya confirmó)
+// | 'arrivalCheck' (v2: confirmó, quedan ≤ 10 min para marcar la llegada)
+function countdownTone(trip, now = new Date()) {
+  if (!trip || !trip.eta) return 'normal';
+  if (trip.status === 'emergency') return 'overdue';
+  if (trip.status === 'returning') {
+    if (!trip.returnDeadline) return 'returning';
+    const t = now.getTime();
+    if (t >= new Date(trip.returnDeadline).getTime()) return 'overdue';
+    if (trip.returnCheckAt && t >= new Date(trip.returnCheckAt).getTime()) return 'arrivalCheck';
+    return 'returning';
+  }
+  const eta = new Date(trip.eta).getTime();
+  const alarmAt = tripAlarmAt(trip).getTime();
+  const t = now.getTime();
+  if (t >= eta || trip.status === 'emergency') return 'overdue';
+  if (t >= alarmAt || trip.status === 'alarm') return 'alarm';
+  return 'normal';
+}
+
+// ¿Debe mostrarse el modal de alarma? (estado del servidor o reloj local)
+function shouldShowAlarm(trip, now = new Date()) {
+  if (!trip) return false;
+  if (trip.status === 'alarm' || trip.status === 'emergency') return true;
+  if (trip.status === 'active') {
+    const alarmAt = tripAlarmAt(trip);
+    return !!alarmAt && now.getTime() >= alarmAt.getTime();
+  }
+  return false;
+}
+
+// v2: hacia qué hora corre la cuenta regresiva de la pantalla del zarpe.
+// En 'returning' (confirmó que vuelve) corre hacia returnDeadline: "Tiempo para marcar llegada".
+function countdownTarget(trip) {
+  if (!trip) return null;
+  if (trip.status === 'returning' && trip.returnDeadline) {
+    return { kind: 'return', at: new Date(trip.returnDeadline), label: 'Tiempo para marcar llegada' };
+  }
+  return { kind: 'eta', at: new Date(trip.eta), label: 'Tiempo para tu hora de arribo' };
+}
+
+// ¿Toca preguntar "¿Ya llegaste a tierra?"? (confirmó y se acerca el plazo para marcar llegada)
+function shouldShowArrivalCheck(trip, now = new Date()) {
+  if (!trip || trip.status !== 'returning' || !trip.returnCheckAt) return false;
+  return now.getTime() >= new Date(trip.returnCheckAt).getTime();
+}
+
+// Qué muestra el modal de alarma propio: 'emergency' | 'confirm' | 'arrival_check' | null
+function alarmMode(trip, now = new Date()) {
+  if (!trip) return null;
+  if (trip.status === 'emergency') return 'emergency';
+  if (shouldShowAlarm(trip, now)) return 'confirm';
+  if (shouldShowArrivalCheck(trip, now)) return 'arrival_check';
+  return null;
+}
+
+// Motivo de la emergencia, para el propio kayakista.
+const EMERGENCY_REASON_OWN = {
+  no_confirmo: 'No confirmaste antes de tu hora estimada de arribo.',
+  no_llego: 'Confirmaste que volvías, pero no marcaste tu llegada a tierra a tiempo.',
+  sos: 'Activaste SOS.',
+  vuelco: 'Se detectó un posible vuelco y no respondiste.',
+};
+function emergencyReasonText(reason) {
+  return EMERGENCY_REASON_OWN[reason] || 'Se activó la alerta de emergencia.';
+}
+
+// Motivo corto (avisos de otros kayakistas): "activó SOS", "posible vuelco", "no confirmó", "no llegó".
+const EMERGENCY_REASON_SHORT = { sos: 'activó SOS', vuelco: 'posible vuelco', no_confirmo: 'no confirmó', no_llego: 'no llegó' };
+function emergencyReasonShort(reason) {
+  return EMERGENCY_REASON_SHORT[reason] || 'no confirmó';
+}
+
+// Título del aviso de un kayakista cercano en emergencia.
+function nearbyEmergencyTitle(name, reason) {
+  const n = name || 'Un kayakista';
+  if (reason === 'sos') return `🆘 ${n} activó SOS`;
+  if (reason === 'vuelco') return `Posible vuelco: ${n}`;
+  if (reason === 'no_llego') return `${n} no llegó a tierra`;
+  return `${n} no ha confirmado su regreso`;
+}
+
+const STATUS = {
+  none: { label: 'Sin zarpe', tone: 'muted', description: 'Estás en tierra.' },
+  active: { label: 'En el mar', tone: 'ok', description: 'Zarpe activo. Te estamos acompañando.' },
+  returning: { label: 'De regreso', tone: 'ok', description: 'Confirmaste que vienes de regreso.' },
+  alarm: { label: 'Alarma', tone: 'warn', description: 'Confirma que estás bien.' },
+  emergency: { label: 'Emergencia', tone: 'danger', description: 'Se avisó a tus contactos y a los kayakistas cercanos.' },
+  arrived: { label: 'En tierra', tone: 'muted', description: 'Llegaste a tierra.' },
+};
+
+function statusInfo(status) {
+  return STATUS[status] || STATUS.none;
+}
+
+// Normaliza un número de WhatsApp. Acepta móviles chilenos "9 1234 5678",
+// "+56 9 1234 5678", "56912345678" o cualquier número internacional con "+".
+function normalizePhone(input) {
+  const raw = String(input || '').trim();
+  if (!raw) return { ok: false, error: 'Ingresa un número de teléfono.' };
+  const hasPlus = raw.startsWith('+');
+  const digits = raw.replace(/\D/g, '');
+  let phone = null;
+  if (hasPlus) {
+    if (digits.length >= 8 && digits.length <= 15) phone = `+${digits}`;
+  } else if (/^9\d{8}$/.test(digits)) {
+    phone = `+56${digits}`;
+  } else if (/^569\d{8}$/.test(digits)) {
+    phone = `+${digits}`;
+  } else if (/^\d{8}$/.test(digits)) {
+    // Formato antiguo sin el 9 inicial
+    phone = `+569${digits}`;
+  } else if (/^00\d{8,15}$/.test(digits)) {
+    phone = `+${digits.slice(2)}`;
+  }
+  if (!phone) {
+    return { ok: false, error: 'Número no válido. Para móviles chilenos usa 9 1234 5678, o el formato internacional con +.' };
+  }
+  return { ok: true, phone };
+}
+
+// "+56 9 1234 5678" para mostrar
+function formatPhone(phone) {
+  const p = String(phone || '');
+  const m = p.match(/^\+569(\d{4})(\d{4})$/);
+  if (m) return `+56 9 ${m[1]} ${m[2]}`;
+  return p;
+}
+
+function whatsappUrl(phone, text) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+}
+
+function formatLatLon(lat, lon) {
+  if (typeof lat !== 'number' || typeof lon !== 'number') return '—';
+  return `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+}
+
+function formatDistance(m) {
+  if (typeof m !== 'number' || isNaN(m)) return '';
+  if (m < 1000) return `${Math.round(m)} m`;
+  return `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`;
+}
+
+// Mensaje de respaldo manual por WhatsApp.
+function buildWhatsAppMessage({ name, utm, lat, lon, positionTime, departedAt, eta, reportUrl, now = new Date() }) {
+  const lines = [];
+  lines.push(`⚠️ KAYAK SEGURO — ${name || 'Kayakista'} está en el mar y necesita que estés atento.`);
+  if (departedAt) lines.push(`Zarpe: ${formatClockDay(departedAt, now)}`);
+  if (eta) lines.push(`Hora estimada de arribo: ${formatClockDay(eta, now)}`);
+  if (utm) lines.push(`Última posición UTM: ${utm}`);
+  if (typeof lat === 'number' && typeof lon === 'number') {
+    lines.push(`Lat/Lon: ${formatLatLon(lat, lon)}`);
+    lines.push(`Mapa: https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lon.toFixed(6)}#map=15/${lat.toFixed(6)}/${lon.toFixed(6)}`);
+  }
+  if (positionTime) lines.push(`Hora de la posición: ${formatClockDay(positionTime, now)}`);
+  if (reportUrl) lines.push(`Ruta completa e informe: ${reportUrl}`);
+  lines.push('Si no tienes noticias, llama al 137 (Emergencias Marítimas, Armada de Chile).');
+  return lines.join('\n');
+}
+
+// Mensaje de WhatsApp de respaldo cuando el SOS no se pudo enviar al servidor.
+function buildSosWhatsAppMessage({ name, utm, lat, lon, kind, reportUrl, now = new Date() }) {
+  const lines = [];
+  const n = name || 'Kayakista';
+  lines.push(kind === 'vuelco' ? `🆘 KAYAK SEGURO — posible vuelco de ${n}. No respondió a la alerta.` : `🆘 KAYAK SEGURO — ${n} activó SOS y necesita ayuda en el mar.`);
+  lines.push(`Hora: ${formatClockDay(now, now)}`);
+  if (utm) lines.push(`Posición UTM: ${utm}`);
+  if (typeof lat === 'number' && typeof lon === 'number') {
+    lines.push(`Lat/Lon: ${formatLatLon(lat, lon)}`);
+    lines.push(`Mapa: https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lon.toFixed(6)}#map=15/${lat.toFixed(6)}/${lon.toFixed(6)}`);
+  }
+  if (reportUrl) lines.push(`Ruta completa e informe: ${reportUrl}`);
+  lines.push('Llama de inmediato al 137 (Emergencias Marítimas, Armada de Chile) con esta posición.');
+  return lines.join('\n');
+}
+
+// ---------- Viento y oleaje (v2) ----------
+const KN_TO_KMH = 1.852;
+function knotsToKmh(kn) {
+  return typeof kn === 'number' && !isNaN(kn) ? kn * KN_TO_KMH : null;
+}
+
+// "12 kn (22 km/h)"
+function formatWind(kn) {
+  if (typeof kn !== 'number' || isNaN(kn)) return '—';
+  return `${Math.round(kn)} kn (${Math.round(kn * KN_TO_KMH)} km/h)`;
+}
+
+const CARDINALS_ES = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO'];
+// Grados (de dónde viene) -> punto cardinal en español (O = oeste).
+function cardinalEs(deg) {
+  if (typeof deg !== 'number' || isNaN(deg)) return '—';
+  const d = ((deg % 360) + 360) % 360;
+  return CARDINALS_ES[Math.round(d / 22.5) % 16];
+}
+
+function formatWaves(m, periodS) {
+  if (typeof m !== 'number' || isNaN(m)) return '—';
+  const base = `${m.toFixed(1)} m`;
+  return typeof periodS === 'number' && !isNaN(periodS) ? `${base} · período ${Math.round(periodS)} s` : base;
+}
+
+const RISK = {
+  ok: { tone: 'ok', color: 'verde', label: 'Verde: condiciones favorables' },
+  precaucion: { tone: 'warn', color: 'amarillo', label: 'Amarillo: navega con precaución' },
+  no_recomendado: { tone: 'danger', color: 'rojo', label: 'Rojo: no se recomienda zarpar' },
+};
+function weatherRiskInfo(risk) {
+  return RISK[risk] || { tone: 'muted', color: 'gris', label: 'Sin evaluación de riesgo' };
+}
+
+// Líneas de texto listas para mostrar en la tarjeta de pronóstico.
+function weatherLines(w) {
+  if (!w || !w.current) return [];
+  const c = w.current;
+  const lines = [];
+  lines.push(`Viento ahora: ${formatWind(c.windKn)} del ${cardinalEs(c.windDirDeg)}`);
+  lines.push(`Ráfagas: ${formatWind(c.gustKn)}`);
+  let waves = `Oleaje: ${formatWaves(c.waveM, c.wavePeriodS)}`;
+  if (typeof c.swellM === 'number') waves += ` · mar de fondo ${c.swellM.toFixed(1)} m`;
+  lines.push(waves);
+  const m = w.maxUntil;
+  if (m && (typeof m.windKn === 'number' || typeof m.waveM === 'number')) {
+    const parts = [];
+    if (typeof m.windKn === 'number') parts.push(`viento ${formatWind(m.windKn)}`);
+    if (typeof m.gustKn === 'number') parts.push(`ráfagas ${formatWind(m.gustKn)}`);
+    if (typeof m.waveM === 'number') parts.push(`olas ${m.waveM.toFixed(1)} m`);
+    lines.push(`Máximo hasta tu arribo: ${parts.join(', ')}${m.at ? ` (peor hora ${formatClock(m.at)})` : ''}`);
+  }
+  return lines;
+}
+
+// ---------- Teselas del mapa (v2, mapa sin conexión) ----------
+const TILE_CAP = 1500;
+const TILE_AVG_BYTES = 20 * 1024; // estimación: el mar pesa poco, la costa con calles más
+
+function lonToTileX(lon, z) {
+  const n = 2 ** z;
+  return Math.min(n - 1, Math.max(0, Math.floor(((lon + 180) / 360) * n)));
+}
+
+function latToTileY(lat, z) {
+  const n = 2 ** z;
+  const clamped = Math.max(-85.05112878, Math.min(85.05112878, lat));
+  const r = (clamped * Math.PI) / 180;
+  const y = Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n);
+  return Math.min(n - 1, Math.max(0, y));
+}
+
+// Esquina noroeste de la tesela -> lat/lon
+function tileToLatLon(x, y, z) {
+  const n = 2 ** z;
+  const lon = (x / n) * 360 - 180;
+  const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI;
+  return { lat, lon };
+}
+
+// Caja (sur, norte, oeste, este) que contiene el círculo de radio radiusKm.
+function bboxForRadius(lat, lon, radiusKm) {
+  const dLat = radiusKm / 111.32;
+  const cos = Math.max(0.01, Math.cos((lat * Math.PI) / 180));
+  const dLon = radiusKm / (111.32 * cos);
+  return { south: lat - dLat, north: lat + dLat, west: lon - dLon, east: lon + dLon };
+}
+
+function tileRange(bbox, z) {
+  return {
+    z,
+    xMin: lonToTileX(bbox.west, z),
+    xMax: lonToTileX(bbox.east, z),
+    yMin: latToTileY(bbox.north, z), // el norte tiene y menor
+    yMax: latToTileY(bbox.south, z),
+  };
+}
+
+function rangeCount(r) {
+  return (r.xMax - r.xMin + 1) * (r.yMax - r.yMin + 1);
+}
+
+function tileRanges(bbox, minZ, maxZ) {
+  const out = [];
+  for (let z = minZ; z <= maxZ; z++) out.push(tileRange(bbox, z));
+  return out;
+}
+
+function countTiles(bbox, minZ, maxZ) {
+  return tileRanges(bbox, minZ, maxZ).reduce((a, r) => a + rangeCount(r), 0);
+}
+
+// Lista de teselas {z, x, y} de unos rangos.
+function listTiles(ranges) {
+  const out = [];
+  for (const r of ranges) for (let x = r.xMin; x <= r.xMax; x++) for (let y = r.yMin; y <= r.yMax; y++) out.push({ z: r.z, x, y });
+  return out;
+}
+
+function tileInRanges(ranges, z, x, y) {
+  return (ranges || []).some((r) => r.z === z && x >= r.xMin && x <= r.xMax && y >= r.yMin && y <= r.yMax);
+}
+
+// Plan de descarga: si pasa del tope, baja el zoom máximo hasta caber.
+function planTileDownload({ lat, lon, radiusKm, minZ = 10, maxZ = 15, cap = TILE_CAP }) {
+  const bbox = bboxForRadius(lat, lon, radiusKm);
+  let top = maxZ;
+  let count = countTiles(bbox, minZ, top);
+  while (count > cap && top > minZ) {
+    top -= 1;
+    count = countTiles(bbox, minZ, top);
+  }
+  return {
+    lat,
+    lon,
+    radiusKm,
+    bbox,
+    minZ,
+    maxZ: top,
+    requestedMaxZ: maxZ,
+    reducedZoom: top < maxZ,
+    count,
+    tooBig: count > cap,
+    estimatedBytes: count * TILE_AVG_BYTES,
+    ranges: tileRanges(bbox, minZ, top),
+  };
+}
+
+function tileUrl(template, z, x, y) {
+  return String(template).replace('{s}', 'a').replace('{z}', z).replace('{x}', x).replace('{y}', y).replace('{r}', '');
+}
+
+function formatBytes(b) {
+  if (typeof b !== 'number' || isNaN(b)) return '—';
+  if (b < 1024) return `${b} B`;
+  if (b < 1024 * 1024) return `${Math.round(b / 1024)} KB`;
+  return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+// ---------- Bitácora de pesca (v2) ----------
+const SPECIES = ['Corvina', 'Lenguado', 'Cabinza', 'Rollizo', 'Jurel', 'Pejerrey', 'Sierra', 'Vieja', 'Congrio'];
+
+// Valida y normaliza el formulario de captura. Devuelve { ok, value } o { ok:false, error }.
+function parseCatchForm({ species, otherSpecies, sizeCm, weightKg, released, note }) {
+  const sp = species === 'otra' ? String(otherSpecies || '').trim() : String(species || '').trim();
+  if (!sp) return { ok: false, error: species === 'otra' ? 'Escribe la especie.' : 'Elige la especie.' };
+  const num = (v) => {
+    const s = String(v == null ? '' : v).trim().replace(',', '.');
+    if (!s) return null;
+    const n = Number(s);
+    return Number.isFinite(n) ? n : NaN;
+  };
+  const size = num(sizeCm);
+  const weight = num(weightKg);
+  if (size === null || isNaN(size) || size <= 0 || size > 400) return { ok: false, error: 'Ingresa la talla en cm (por ejemplo 45).' };
+  if (weight !== null && (isNaN(weight) || weight <= 0 || weight > 300)) return { ok: false, error: 'El peso debe ser un número en kg (por ejemplo 1,8) o dejarse vacío.' };
+  const n = String(note || '').trim();
+  return { ok: true, value: { species: sp.slice(0, 60), sizeCm: size, weightKg: weight, released: !!released, note: n ? n.slice(0, 300) : undefined } };
+}
+
+// Totales por especie: [{ species, count, released, maxSizeCm }] ordenado por cantidad.
+function speciesTotals(catches) {
+  const map = new Map();
+  for (const c of catches || []) {
+    const key = String(c.species || 'Sin especie').trim();
+    const k = key.toLowerCase();
+    if (!map.has(k)) map.set(k, { species: key, count: 0, released: 0, maxSizeCm: 0 });
+    const e = map.get(k);
+    e.count += 1;
+    if (c.released) e.released += 1;
+    if (typeof c.sizeCm === 'number' && c.sizeCm > e.maxSizeCm) e.maxSizeCm = c.sizeCm;
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count || a.species.localeCompare(b.species));
+}
+
+function chunk(arr, size) {
+  const out = [];
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+  return out;
+}
+
+// Convierte un objeto de expo-location en un punto del contrato.
+function locationToPoint(loc) {
+  const c = (loc && loc.coords) || {};
+  const num = (v) => (typeof v === 'number' && !isNaN(v) && v >= 0 ? v : null);
+  return {
+    lat: c.latitude,
+    lon: c.longitude,
+    accuracy: num(c.accuracy),
+    speed: num(c.speed),
+    heading: num(c.heading),
+    t: new Date(loc && typeof loc.timestamp === 'number' ? loc.timestamp : Date.now()).toISOString(),
+  };
+}
+
+// Une la URL del servidor con una ruta, sin barras duplicadas.
+function joinUrl(base, path) {
+  const b = String(base || '').trim().replace(/\/+$/, '');
+  return `${b}${path.startsWith('/') ? '' : '/'}${path}`;
+}
+
+function normalizeServerUrl(input) {
+  let s = String(input || '').trim();
+  if (!s) return '';
+  if (!/^https?:\/\//i.test(s)) s = `http://${s}`;
+  return s.replace(/\/+$/, '');
+}
+
+module.exports = {
+  ALARM_MINUTES_BEFORE,
+  MIN_ETA_MINUTES,
+  MAX_ETA_HOURS,
+  formatClock,
+  formatClockDay,
+  defaultEta,
+  resolvePickedTime,
+  validateEta,
+  formatDuration,
+  formatCountdown,
+  tripAlarmAt,
+  countdownTone,
+  shouldShowAlarm,
+  statusInfo,
+  normalizePhone,
+  formatPhone,
+  whatsappUrl,
+  formatLatLon,
+  formatDistance,
+  buildWhatsAppMessage,
+  chunk,
+  locationToPoint,
+  joinUrl,
+  normalizeServerUrl,
+  // v2
+  countdownTarget,
+  shouldShowArrivalCheck,
+  alarmMode,
+  emergencyReasonText,
+  emergencyReasonShort,
+  nearbyEmergencyTitle,
+  buildSosWhatsAppMessage,
+  knotsToKmh,
+  formatWind,
+  cardinalEs,
+  formatWaves,
+  weatherRiskInfo,
+  weatherLines,
+  TILE_CAP,
+  TILE_AVG_BYTES,
+  lonToTileX,
+  latToTileY,
+  tileToLatLon,
+  bboxForRadius,
+  tileRange,
+  rangeCount,
+  tileRanges,
+  countTiles,
+  listTiles,
+  tileInRanges,
+  planTileDownload,
+  tileUrl,
+  formatBytes,
+  SPECIES,
+  parseCatchForm,
+  speciesTotals,
+};
