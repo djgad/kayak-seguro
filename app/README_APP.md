@@ -4,7 +4,9 @@ App Expo / React Native (JavaScript) para kayakistas de pesca: marcar zarpe, reg
 
 **v0.3 (sin PC servidor):** la app habla **sólo con Supabase** (cuentas, zarpes, vigilante, avisos, WhatsApp, informe y pronóstico). Ya no hay que dejar un PC encendido ni estar en la misma Wi-Fi. Ver `../supabase/README_SUPABASE.md`.
 
-**v0.4 (nuevo):** **Volver a casa con la cámara** (realidad aumentada con línea verde al punto de zarpe), **alarma sonora del SOS** + **WhatsApp que se abre solo** con el mensaje listo, botón **✕ Cerrar** en las ventanas de emergencia, **capturas por especie en el mapa** y **Mapa de capturas**, **usuarios en línea**, ruta completa cada 5 s / 5 m con **Ver ruta** en la bitácora y **capas del mapa** (Calles, Satélite, Topográfico y Cartas náuticas). Ver la sección 5.
+**v0.5 (nuevo):** interfaz renovada con **menú lateral ☰** y **barra superior fija** (hora de Chile, temperatura, viento, ráfagas, oleaje y usuarios en línea), **chat con kayakistas cercanos + walkie-talkie** (mantener para hablar), **tutorial interactivo**, **modo administrador**, **juego de capturas** con niveles, rangos y **medallas coleccionables**, y botón **Salir de la aplicación**. Ver la sección 6.
+
+**v0.4:** **Volver a casa con la cámara** (realidad aumentada con línea verde al punto de zarpe), **alarma sonora del SOS** + **WhatsApp que se abre solo** con el mensaje listo, botón **✕ Cerrar** en las ventanas de emergencia, **capturas por especie en el mapa** y **Mapa de capturas**, **usuarios en línea**, ruta completa cada 5 s / 5 m con **Ver ruta** en la bitácora y **capas del mapa** (Calles, Satélite, Topográfico y Cartas náuticas). Ver la sección 5.
 
 **v2 (funciones extra):** alerta si confirmaste que volvías y no llegas, botón **SOS**, **viento y oleaje** antes de zarpar, **mapa sin conexión**, **detección de vuelco** y **bitácora de pesca** privada. Ver la sección 4.
 
@@ -40,7 +42,7 @@ Escanea el QR con **Expo Go** (versión compatible con el SDK 58). Con `supabase
 cd app
 node --test test/
 ```
-Incluye las pruebas v2 (teselas, vuelco, viento/oleaje, cuenta regresiva), las v4 (`test/v4.test.js`: rumbo/distancia, orientación de la cámara, posición en pantalla, tiempo estimado, URLs de capas con el orden {z}/{y}/{x} de Esri, especies, usuarios en línea, resumen de ruta) y las de la capa Supabase (errores en español, conversión de filas y avisos, capturas, respaldo del pronóstico).
+Incluye las pruebas v0.5 (`test/v5.test.js`: reloj de Chile, códigos WMO, viento, tiempo actual, chat y walkie, puntos/niveles/medallas, geometría del tutorial, modo administrador y menú), las v2 (teselas, vuelco, viento/oleaje, cuenta regresiva), las v4 (`test/v4.test.js`: rumbo/distancia, orientación de la cámara, posición en pantalla, tiempo estimado, URLs de capas con el orden {z}/{y}/{x} de Esri, especies, usuarios en línea, resumen de ruta) y las de la capa Supabase (errores en español, conversión de filas y avisos, capturas, respaldo del pronóstico).
 
 ## 2. Qué funciona en Expo Go y qué necesita una compilación propia
 
@@ -61,6 +63,8 @@ Incluye las pruebas v2 (teselas, vuelco, viento/oleaje, cuenta regresiva), las v
 | **Volver a casa (cámara)** — realidad aumentada | Sí (Expo Go trae la cámara) | Sí |
 | **Alarma sonora del SOS** (expo-audio) | Sí | Sí |
 | Ruta cada 5 s / 5 m **con la pantalla apagada** | No (sólo con la app abierta) | Sí (servicio "Kayak Seguro está registrando tu ruta") |
+| v0.5: menú, barra superior, tutorial, juego y medallas, modo administrador | Sí | Sí |
+| v0.5: **chat** y **walkie-talkie** (micrófono con expo-audio) | Sí (Expo Go trae el micrófono) | Sí (el APK v0.5 incluye el permiso RECORD_AUDIO) |
 
 Notas:
 - Los puntos GPS se guardan en el teléfono y se envían a Supabase en lotes cada ~10 s; sin señal se acumulan y se envían al volver la cobertura.
@@ -157,6 +161,42 @@ Antes de la versión final:
 - **Mapas sin conexión**: ahora eliges **qué capa descargar** (por defecto Calles). Cada zona guarda su capa (`tiles/<capa>/{z}/{x}/{y}.png`); las zonas descargadas antes de v0.4 siguen funcionando como "Calles". Las teselas guardadas se usan sólo con la capa con que se descargaron.
 - Los servicios públicos de mapas (OpenStreetMap, Esri, OpenTopoMap) **no permiten descargas masivas** para una app publicada: la descarga es sólo para pruebas.
 
+## 6. Funciones v0.5 y cómo probarlas
+
+### 6.1 Menú lateral, barra superior y panel nuevo
+- **☰ arriba a la izquierda** abre el menú lateral (se cierra tocando fuera, con ✕ o con el botón atrás): Inicio, **Marcar zarpe / Volver al mar**, Mapa, **Chat y walkie-talkie** (con contador de no leídos), Bitácora, **Juego y medallas**, Contactos de emergencia, Mapas sin conexión, **Tutorial**, Configuración, **Modo administrador** (sólo cuentas administradoras), Cerrar sesión y **Salir de la aplicación**.
+- **Salir de la aplicación** cierra la app. Si hay un zarpe activo avisa antes: la app debe quedar abierta (o en segundo plano) para seguir registrando la ruta; la alarma igual funciona en el servidor y avisará a tus contactos si no confirmas.
+- **Barra superior** (en todas las pantallas principales, menos la cámara de "Volver a casa"): **hora en vivo** HH:MM:SS (America/Santiago) y fecha, **tiempo actual en tu posición**: ícono y temperatura, viento en **nudos y km/h** con **flecha hacia donde sopla** y punto cardinal de donde viene, **ráfagas**, **olas** (si Open-Meteo marino tiene datos para ese punto) y **"🟢 N en línea · M en el mar"**. El tiempo se consulta directo a Open-Meteo cada 10 min (o si te mueves ~5 km) y queda guardado en el teléfono: sin internet se muestra el último valor ("antiguo" si tiene más de 3 h) o "sin datos". Tócala para ver el detalle y **Actualizar**.
+  - Sin zarpe se usa la última posición conocida del teléfono; si nunca diste permiso de ubicación, toca la barra → Actualizar para darlo.
+- **Panel**: tarjeta destacada con tu estado y el botón grande **⛵ Marcar zarpe**, **accesos rápidos** (Mapa, Chat y walkie, Bitácora, Medallas, Volver a casa, SOS), tarjeta **Mi nivel**, contactos y mapas sin conexión. Botones de 56 dp o más y alto contraste.
+- **Mapa** sin zarpe: tu posición y tus capturas con las capas del mapa. Con zarpe activo abre la pantalla del zarpe.
+
+### 6.2 Chat y walkie-talkie
+- Menú → **Chat y walkie-talkie** (o el acceso rápido). Ves los mensajes de los **kayakistas a menos de 10 km** de las **últimas 24 h** (RPC `chat_nearby`): burbujas (las tuyas a la derecha), nombre, distancia ("a 1,2 km") y hace cuánto.
+- **Texto**: escribe (máx. 500 caracteres) y toca **Enviar** (RPC `chat_send`). Límite del servidor: 20 mensajes por minuto.
+- **Walkie-talkie**: **mantén presionado** el botón redondo **🎙️ Mantén para hablar**; mientras hablas ves el tiempo (máx. 1:00) y un medidor del micrófono. **Al soltar se envía**: el audio (.m4a) se sube al almacenamiento privado `walkie` de Supabase y se publica con `chat_send`. Toque corto (< 0,7 s) = no se envía nada.
+- Los audios tienen botón **▶** para escucharlos. Con **"Reproducir audios automáticamente"** (activado por defecto) los audios **nuevos** que llegan con la pantalla abierta suenan solos, en orden, como una radio.
+- La primera vez pide el **permiso de micrófono** ("Kayak Seguro usa el micrófono para el walkie-talkie con kayakistas cercanos."). Sólo graba mientras mantienes el botón. Necesita tu **posición GPS** (si no hay, la pide).
+- La pantalla del chat consulta cada **5 s**; el resto de la app cada **30 s** para el **contador de no leídos** (en el menú ☰ y en el acceso rápido).
+- **Probar (se necesitan dos teléfonos con cuentas distintas, a menos de 10 km):** A escribe "hola" → B lo ve en ≤ 5 s con la distancia; B mantiene el botón, habla 3 s y suelta → en A suena solo (si está activado "Reproducir audios automáticamente") o con ▶. Prueba también con A fuera del chat: debe aparecer el contador rojo en ☰.
+
+### 6.3 Tutorial interactivo
+- Se muestra **una vez** después del primer ingreso y siempre desde **Menú → Tutorial**. Oscurece la pantalla y **resalta con un borde naranja** cada elemento con una tarjeta: **Paso N de M**, **‹ Atrás**, **Siguiente ›** y **Saltar** (también el botón atrás de Android lo cierra).
+- Recorre: menú lateral, barra superior (hora/tiempo/viento/en línea), Marcar zarpe, contactos de emergencia, chat/walkie, Mi nivel y, con un zarpe activo, en la pantalla del zarpe: mapa y capas, cuenta regresiva, Estoy bien / Llegué a tierra, botón SOS, Volver a casa con cámara y Registrar captura. Sin zarpe, esos pasos resaltan el acceso rápido equivalente o se explican en una tarjeta centrada.
+- **Probar:** instala, ingresa → empieza solo. Ciérralo, abre ☰ → Tutorial con un zarpe activo y revisa que cada recuadro quede sobre el botón correcto (la pantalla del zarpe se desplaza sola).
+
+### 6.4 Modo administrador
+- Aparece en el menú **sólo si** `kayak_is_admin()` es verdadero (está habilitado para la cuenta del dueño del proyecto). Si el servidor responde sin permiso (PT403) la opción se oculta.
+- Muestra totales (zarpes abiertos, en línea, zarpes y emergencias de hoy, usuarios), la lista de **zarpes abiertos en tiempo real** (cada 10 s; **emergencias primero**, en rojo): nombre, estado, zarpe/arribo/plazo, última posición UTM y "hace X min", puntos, con **Ver en el mapa** y **Abrir informe**; un **mapa con todos los zarpes abiertos** ("⤢ Ver todos"), **Usuarios en línea ahora** y **Zarpes de las últimas 24 h** (RPC `admin_live`).
+- **Probar:** entra con la cuenta administradora → ☰ → Modo administrador; desde otro teléfono marca un zarpe y mira que aparezca en ≤ 10 s; activa un SOS de prueba y revisa que quede primero y en rojo. Con una cuenta normal la opción no debe aparecer.
+
+### 6.5 Juego de capturas, niveles y medallas
+- Cada captura suma **puntos (XP)**: pejerrey 10, jurel 10, cabinza 15, rollizo 15, vieja 20, sierra 25, corvina 30, lenguado 35, congrio 40, otra 10; **+5 si la devuelves al mar** y **+1 por cada 10 cm** de talla. El total sale de **todas tus capturas** (no necesita servidor nuevo).
+- **Niveles**: el nivel *n* necesita 100·(n−1)^1,5 XP acumulados (nivel 2 = 100, 3 = 283, 5 = 800, 10 = 2 700… hasta el nivel 20). **Rangos**: Grumete, Remero, Pescador de orilla, Navegante, Pescador de altura, Contramaestre, Capitán, Lobo de mar, Almirante y Leyenda del Pacífico.
+- **Medallas**: por especie **bronce (1), plata (5) y oro (15 capturas)** y una **medalla de rango por cada nivel**. Son dibujos propios (medalla redonda con cinta, anillo según el metal, olas y un pez con el color de la especie; los rangos son escudos con estrella, remos cruzados y el número de nivel). Menú → **Juego y medallas**: barra de nivel, tabla de puntos y la colección (las bloqueadas en gris; toca una para ver **"¿Cómo se gana?"**).
+- Al guardar una captura aparece **"+N XP"** y, si subes de nivel o ganas una medalla, una **celebración con confeti** (una sola vez por medalla; se recuerda en el teléfono). La primera vez en un teléfono, las medallas que ya tenías se marcan sin celebrar.
+- **Probar:** en un zarpe registra 1 jurel → medalla Jurel bronce; registra capturas hasta superar 100 XP → "¡Subiste al nivel 2!". Borra capturas en la bitácora y vuelve: el XP se recalcula.
+
 ## Estructura
 ```
 App.js                 raíz: sesión, zarpe, tiempo real y navegación por estado
@@ -178,9 +218,17 @@ src/arLogic.js         lógica pura de "Volver a casa (cámara)": rumbo, distanc
 src/sosAlarm.js        alarma sonora del SOS (expo-audio) + vibración
 src/mapPrefs.js        capa del mapa elegida (compartida por todos los mapas, guardada en el teléfono)
 src/catchMarkers.js    capturas -> marcadores con color por especie + leyenda
+src/conditionsLogic.js v0.5: reloj de Chile, códigos WMO -> texto e ícono, viento (kn/km/h, flecha), tiempo actual (lógica pura)
+src/conditions.js      v0.5: tiempo actual desde Open-Meteo con caché + posición rápida
+src/chatLogic.js       v0.5: chat/walkie (mensajes, no leídos, cola de audios, tiempos, base64) (lógica pura)
+src/gameLogic.js       v0.5: puntos, niveles, rangos y medallas (lógica pura)
+src/tutorialLogic.js   v0.5: pasos del tutorial y geometría del recuadro y la tarjeta (lógica pura)
+src/adminLogic.js      v0.5: modo administrador y menú lateral (lógica pura)
 src/lib/utm.js         copia de shared/utm.js
-src/components/        MapView (WebView + Leaflet embebido, capas), alarmas, SOS, panel de WhatsApp, visor de ruta, pronóstico, vuelco, captura
-src/screens/           Ingreso, Configuración, Falta configurar, Panel, Contactos, Zarpe, En el mar, Volver a casa (cámara), Mapas sin conexión, Bitácora
+src/components/        MapView (WebView + Leaflet embebido, capas), alarmas, SOS, panel de WhatsApp, visor de ruta, pronóstico, vuelco, captura,
+                       v0.5: TopBar, Drawer (menú), Tutorial (coach marks), Medal (SVG), Celebration (confeti), Gradient (SVG)
+src/screens/           Ingreso, Configuración, Falta configurar, Panel, Contactos, Zarpe, En el mar, Volver a casa (cámara), Mapas sin conexión, Bitácora,
+                       v0.5: Chat y walkie-talkie, Juego y medallas, Modo administrador, Mapa
 scripts/build-leaflet-inline.js   genera src/components/leafletAssets.js desde node_modules/leaflet
 test/                  pruebas con node --test test/
 ```

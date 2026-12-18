@@ -1,0 +1,271 @@
+// v0.5 — Modo administrador (sólo cuentas con kayak_is_admin()): zarpes abiertos en tiempo real (cada 10 s),
+// mapa con todos los zarpes, usuarios en línea y zarpes de las últimas 24 h.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, AppState, Dimensions, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Card, Header, SectionTitle } from '../components/ui';
+import Gradient from '../components/Gradient';
+import KayakMap from '../components/MapView';
+import { colors, gradients, shadow, sizes } from '../theme';
+import { api, supabaseUrl } from '../data';
+import { formatUTM } from '../lib/utm';
+import { emergencyReasonShort, formatClockDay } from '../logic';
+import { lastSeenText, openTripsToMarkers, sortOpenTrips, statusChip } from '../adminLogic';
+import { relativeTimeEs } from '../chatLogic';
+
+const REFRESH_MS = 10000;
+
+function Chip({ status, reason }) {
+  const c = statusChip(status);
+  return (
+    <View style={[styles.chip, { backgroundColor: c.bg }]}>
+      <Text style={[styles.chipText, { color: c.fg }]}>
+        {c.label}
+        {status === 'emergency' && reason ? ` · ${emergencyReasonShort(reason)}` : ''}
+      </Text>
+    </View>
+  );
+}
+
+function Tile({ label, value, tone }) {
+  return (
+    <View style={[styles.tile, tone === 'danger' && value > 0 && styles.tileDanger]}>
+      <Text style={[styles.tileValue, tone === 'danger' && value > 0 && { color: colors.white }]}>{value}</Text>
+      <Text style={[styles.tileLabel, tone === 'danger' && value > 0 && { color: colors.white }]}>{label}</Text>
+    </View>
+  );
+}
+
+export default function AdminScreen({ onBack, onForbidden, offlineRanges }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [now, setNow] = useState(Date.now());
+  const mapRef = useRef(null);
+  const scrollRef = useRef(null);
+  const [mapY, setMapY] = useState(0);
+  const [fit, setFit] = useState(0);
+  const firstFit = useRef(false);
+  // La app se redibuja cada segundo durante un zarpe: el callback va en una referencia para no reiniciar la consulta
+  const forbiddenRef = useRef(onForbidden);
+  forbiddenRef.current = onForbidden;
+
+  const load = useCallback(async () => {
+    try {
+      const r = await api.adminLive();
+      setData(r);
+      setError(null);
+      setNow(Date.now());
+    } catch (e) {
+      if (e.status === 403) {
+        if (forbiddenRef.current) forbiddenRef.current();
+        return;
+      }
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = AppState.currentState === 'active';
+    load();
+    const iv = setInterval(() => {
+      if (active) load();
+    }, REFRESH_MS);
+    const sub = AppState.addEventListener('change', (s) => {
+      active = s === 'active';
+      if (active) load();
+    });
+    return () => {
+      clearInterval(iv);
+      sub.remove();
+    };
+  }, [load]);
+
+  const open = useMemo(() => sortOpenTrips(data ? data.openTrips : []), [data]);
+  const markers = useMemo(() => openTripsToMarkers(open), [open]);
+  useEffect(() => {
+    if (markers.length && !firstFit.current) {
+      firstFit.current = true;
+      setFit((f) => f + 1);
+    }
+  }, [markers.length]);
+
+  const showOnMap = (t) => {
+    const p = t.lastPosition;
+    if (!p || typeof p.lat !== 'number') {
+      Alert.alert('Sin posición', 'Este zarpe todavía no envía posición GPS.');
+      return;
+    }
+    if (scrollRef.current) scrollRef.current.scrollTo({ y: Math.max(0, mapY - 10), animated: true });
+    setTimeout(() => mapRef.current && mapRef.current.focus(p.lat, p.lon, `${t.userName || 'Kayakista'} · ${statusChip(t.status).label}`), 350);
+  };
+
+  const openReport = (t) => {
+    if (!t.reportUrl) {
+      Alert.alert('Informe', 'Este zarpe no tiene link de informe.');
+      return;
+    }
+    Linking.openURL(t.reportUrl).catch(() => Alert.alert('Informe', 'No se pudo abrir el informe.'));
+  };
+
+  const totals = (data && data.totals) || { users: 0, tripsToday: 0, emergenciesToday: 0 };
+  const emergencies = open.filter((t) => t.status === 'emergency').length;
+
+  return (
+    <View style={styles.root}>
+      <Header title="Modo administrador" icon="🛡️" onBack={onBack} />
+      <ScrollView ref={scrollRef} contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={false} onRefresh={load} />}>
+        <View style={styles.hero}>
+          <Gradient colors={emergencies ? gradients.heroDanger : gradients.hero} radius={20} />
+          <Text style={styles.heroTitle}>{emergencies ? `🚨 ${emergencies} emergencia(s) activa(s)` : '✅ Sin emergencias activas'}</Text>
+          <Text style={styles.heroSub}>
+            Actualiza cada 10 s{data && data.at ? ` · último dato ${relativeTimeEs(data.at, now)}` : ''}
+            {loading ? ' · cargando…' : ''}
+          </Text>
+        </View>
+        {error ? <Text style={styles.error}>⚠ {error} (se reintenta solo)</Text> : null}
+
+        <View style={styles.tiles}>
+          <Tile label="Zarpes abiertos" value={open.length} />
+          <Tile label="En línea" value={data ? data.online.length : 0} />
+          <Tile label="Zarpes hoy" value={totals.tripsToday} />
+          <Tile label="Emergencias hoy" value={totals.emergenciesToday} tone="danger" />
+          <Tile label="Usuarios" value={totals.users} />
+        </View>
+
+        <SectionTitle>Zarpes abiertos ({open.length})</SectionTitle>
+        {loading && !data ? <ActivityIndicator size="large" color={colors.navy} style={{ margin: 20 }} /> : null}
+        {data && !open.length ? <Text style={styles.small}>No hay zarpes abiertos en este momento.</Text> : null}
+        {open.map((t) => {
+          const p = t.lastPosition || null;
+          let utm = p && p.utmText;
+          if (!utm && p && typeof p.lat === 'number') {
+            try {
+              utm = formatUTM(p.lat, p.lon);
+            } catch {}
+          }
+          return (
+            <Card key={t.id} style={t.status === 'emergency' ? styles.tripEmergency : null}>
+              <View style={styles.tripHead}>
+                <Text style={styles.tripName} numberOfLines={1}>
+                  {t.userName || 'Kayakista'}
+                </Text>
+                <Chip status={t.status} reason={t.emergencyReason} />
+              </View>
+              <Text style={styles.line}>
+                Zarpe {formatClockDay(t.departedAt)} · Arribo {formatClockDay(t.eta)}
+              </Text>
+              {t.returnDeadline ? <Text style={styles.line}>Plazo de llegada: {formatClockDay(t.returnDeadline)}</Text> : null}
+              <Text style={styles.line}>📍 {utm || 'sin posición'}</Text>
+              <Text style={styles.lineSoft}>
+                Última señal {lastSeenText(t, now)} · {t.pointCount || 0} puntos
+              </Text>
+              <View style={styles.btns}>
+                <Pressable onPress={() => showOnMap(t)} style={({ pressed }) => [styles.btn, pressed && styles.btnPressed]} accessibilityRole="button">
+                  <Text style={styles.btnText}>🗺 Ver en el mapa</Text>
+                </Pressable>
+                <Pressable onPress={() => openReport(t)} style={({ pressed }) => [styles.btn, styles.btnAlt, pressed && styles.btnPressed]} accessibilityRole="button">
+                  <Text style={[styles.btnText, { color: colors.navy }]}>📄 Abrir informe</Text>
+                </Pressable>
+              </View>
+            </Card>
+          );
+        })}
+
+        <SectionTitle>Mapa de zarpes abiertos</SectionTitle>
+        <View style={[styles.map, { height: Math.max(280, Math.round(Dimensions.get('window').height * 0.45)) }]} onLayout={(e) => setMapY(e.nativeEvent.layout.y)}>
+          <KayakMap
+            ref={mapRef}
+            track={[]}
+            kayakers={markers}
+            follow={false}
+            baseUrl={supabaseUrl}
+            fitKey={fit ? `a${fit}` : null}
+            offlineRanges={offlineRanges}
+          />
+          <Pressable onPress={() => setFit((f) => f + 1)} style={styles.fitBtn} accessibilityRole="button">
+            <Text style={styles.fitText}>⤢ Ver todos</Text>
+          </Pressable>
+        </View>
+
+        <SectionTitle>Usuarios en línea ahora ({data ? data.online.length : 0})</SectionTitle>
+        <Card>
+          {data && data.online.length ? (
+            data.online.map((u, i) => (
+              <View key={`${u.name}-${i}`} style={styles.userRow}>
+                <View style={[styles.dot, { backgroundColor: u.atSea ? colors.sea : colors.green }]} />
+                <Text style={styles.userName} numberOfLines={1}>
+                  {u.name || 'Kayakista'}
+                </Text>
+                <Text style={styles.userMeta}>
+                  {u.atSea ? '⛵ en el mar · ' : ''}
+                  {relativeTimeEs(u.lastSeenAt, now)}
+                </Text>
+              </View>
+            ))
+          ) : (
+            <Text style={styles.small}>Nadie con la app abierta en los últimos minutos.</Text>
+          )}
+        </Card>
+
+        <SectionTitle>Zarpes de las últimas 24 h</SectionTitle>
+        <Card>
+          {data && data.recentTrips.length ? (
+            data.recentTrips.map((t) => (
+              <View key={t.id} style={styles.recent}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.userName} numberOfLines={1}>
+                    {t.userName || 'Kayakista'}
+                  </Text>
+                  <Text style={styles.userMeta}>
+                    {formatClockDay(t.departedAt)}
+                    {t.arrivedAt ? ` → ${formatClockDay(t.arrivedAt)}` : ''}
+                  </Text>
+                </View>
+                <Chip status={t.status} reason={t.emergencyReason} />
+              </View>
+            ))
+          ) : (
+            <Text style={styles.small}>Sin zarpes en las últimas 24 horas.</Text>
+          )}
+        </Card>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.bg },
+  body: { padding: sizes.pad, paddingBottom: 40 },
+  hero: { borderRadius: 20, padding: 16, overflow: 'hidden', ...shadow },
+  heroTitle: { color: colors.white, fontSize: 22, fontWeight: '900' },
+  heroSub: { color: '#D6E4F3', fontSize: 14, fontWeight: '800', marginTop: 4 },
+  error: { color: colors.red, fontWeight: '800', fontSize: 15, marginTop: 8 },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  tile: { flexGrow: 1, minWidth: '30%', backgroundColor: colors.white, borderRadius: 16, padding: 12, alignItems: 'center', borderWidth: 1, borderColor: '#DDE6EF' },
+  tileDanger: { backgroundColor: colors.red, borderColor: colors.red },
+  tileValue: { fontSize: 28, fontWeight: '900', color: colors.navy },
+  tileLabel: { fontSize: 13, fontWeight: '800', color: colors.textSoft, textAlign: 'center' },
+  small: { fontSize: sizes.fontSmall, color: colors.textSoft },
+  tripEmergency: { borderColor: colors.red, borderWidth: 3, backgroundColor: colors.redSoft },
+  tripHead: { flexDirection: 'row', alignItems: 'center', marginBottom: 4 },
+  tripName: { flex: 1, fontSize: 20, fontWeight: '900', color: colors.navy, marginRight: 8 },
+  chip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
+  chipText: { fontSize: 13, fontWeight: '900' },
+  line: { fontSize: 16, color: colors.text, fontWeight: '700', marginTop: 2 },
+  lineSoft: { fontSize: 15, color: colors.textSoft, fontWeight: '700', marginTop: 2 },
+  btns: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  btn: { flex: 1, minHeight: 56, borderRadius: 14, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
+  btnAlt: { backgroundColor: colors.white, borderWidth: 2, borderColor: colors.navy },
+  btnPressed: { opacity: 0.8 },
+  btnText: { color: colors.white, fontSize: 16, fontWeight: '900' },
+  map: { borderRadius: 18, overflow: 'hidden', borderWidth: 1, borderColor: '#DDE6EF' },
+  fitBtn: { position: 'absolute', right: 10, top: 10, minHeight: 48, paddingHorizontal: 14, borderRadius: 12, backgroundColor: colors.white, borderWidth: 2, borderColor: colors.navy, justifyContent: 'center', elevation: 4 },
+  fitText: { fontSize: 16, fontWeight: '900', color: colors.navy },
+  userRow: { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
+  dot: { width: 12, height: 12, borderRadius: 6, marginRight: 10 },
+  userName: { flex: 1, fontSize: 17, fontWeight: '800', color: colors.navy },
+  userMeta: { fontSize: 14, color: colors.textSoft, fontWeight: '700' },
+  recent: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: '#EEF3F8' },
+});

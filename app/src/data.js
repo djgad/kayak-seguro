@@ -15,6 +15,9 @@ import {
   toApiError,
 } from './supabaseLogic';
 import { createWeather } from './weatherLogic';
+import { CHAT_RADIUS_KM, base64ToBytes, walkiePath } from './chatLogic';
+import { parseAdminLive, parseIsAdmin } from './adminLogic';
+import * as FS from 'expo-file-system/legacy';
 
 export { ApiError, isConfigured, supabaseUrl };
 
@@ -280,7 +283,86 @@ export const api = {
   },
   // v4: "latido" de la app abierta → { online: usuarios vistos en los últimos 3 min, atSea: zarpes activos, at }
   heartbeat: () => rpc('kayak_heartbeat'),
+
+  // ---------- v0.5: chat con kayakistas cercanos y walkie-talkie ----------
+  // Exige posición GPS. Texto (máx. 500) o audio ya subido al bucket 'walkie'. Límite: 20 por minuto (PT429).
+  chatSend: (lat, lon, { body, audioPath, durationMs } = {}) =>
+    rpc('chat_send', {
+      p_lat: lat,
+      p_lon: lon,
+      p_body: body || null,
+      p_audio_path: audioPath || null,
+      p_duration_ms: typeof durationMs === 'number' ? Math.round(durationMs) : null,
+    }),
+  // Últimas 24 h a menos de radiusKm, más nuevos primero (máx. 100); afterId: sólo los posteriores a ese id.
+  chatNearby: (lat, lon, afterId = 0, radiusKm = CHAT_RADIUS_KM) =>
+    rpc('chat_nearby', { p_lat: lat, p_lon: lon, p_radius_km: radiusKm, p_after_id: afterId || 0 }),
+  // Sube la grabación (archivo local .m4a) a walkie/<uid>/<timestamp>.m4a y devuelve la ruta.
+  async uploadWalkie(uri) {
+    const uid = await currentUserId();
+    const path = walkiePath(uid);
+    let bytes;
+    try {
+      const b64 = await FS.readAsStringAsync(uri, { encoding: FS.EncodingType.Base64 });
+      bytes = base64ToBytes(b64);
+    } catch (e) {
+      throw new ApiError('No se pudo leer la grabación del teléfono.', 400, e);
+    }
+    if (!bytes.length) throw new ApiError('La grabación quedó vacía. Intenta de nuevo.', 400);
+    if (bytes.length > 2 * 1024 * 1024) throw new ApiError('La grabación es muy larga (máximo 2 MB).', 413);
+    await storageRun(supabase.storage.from('walkie').upload(path, bytes.buffer, { contentType: 'audio/mp4', upsert: false }));
+    return path;
+  },
+  // Link firmado (10 min) para reproducir un audio del walkie-talkie.
+  async walkieUrl(path) {
+    const hit = signedCache.get(path);
+    if (hit && Date.now() - hit.at < 8 * 60000) return hit.url;
+    const data = await storageRun(supabase.storage.from('walkie').createSignedUrl(path, 600));
+    const url = data && data.signedUrl;
+    if (!url) throw new ApiError('No se pudo abrir el audio.', 404);
+    signedCache.set(path, { url, at: Date.now() });
+    if (signedCache.size > 300) signedCache.delete(signedCache.keys().next().value);
+    return url;
+  },
+
+  // ---------- v0.5: modo administrador ----------
+  async isAdmin() {
+    return parseIsAdmin(await rpc('kayak_is_admin'));
+  },
+  // Sin permiso: ApiError 403 (PT403)
+  async adminLive() {
+    return parseAdminLive(await rpc('admin_live'));
+  },
 };
+
+const signedCache = new Map();
+
+// Supabase Storage responde { data, error } con error.status / statusCode (no SQLSTATE)
+async function storageRun(promise) {
+  ensure();
+  let res;
+  try {
+    res = await promise;
+  } catch (e) {
+    markFail({ status: 0 });
+    throw new ApiError('No se pudo conectar con Supabase. Revisa tu señal de internet.', 0, e);
+  }
+  if (res && res.error) {
+    const e = res.error;
+    const status = Number(e.status || e.statusCode) || 0;
+    const raw = String(e.message || '');
+    if (!status && /network|fetch|abort|timeout/i.test(raw)) {
+      markFail({ status: 0 });
+      throw new ApiError('No se pudo conectar con Supabase. Revisa tu señal de internet.', 0, e);
+    }
+    if (status === 413 || /size|too large/i.test(raw)) throw new ApiError('La grabación es muy larga (máximo 2 MB).', 413, e);
+    if (status === 401 || status === 403 || /row-level security|unauthorized/i.test(raw)) throw new ApiError('No tienes permiso para subir o escuchar este audio.', 403, e);
+    if (/bucket not found/i.test(raw)) throw new ApiError('Falta crear el almacenamiento del walkie-talkie en Supabase.', 404, e);
+    throw new ApiError(raw || 'Error al subir o leer el audio.', status || 400, e);
+  }
+  markOk();
+  return res ? res.data : null;
+}
 
 // ---------- Tiempo real: cambios de MI zarpe y MIS avisos (reemplaza Socket.io) ----------
 let channel = null;

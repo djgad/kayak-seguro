@@ -1,7 +1,7 @@
 // Componentes básicos: botones grandes (>= 56 dp), tarjetas, campos de texto, encabezado.
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { colors, sizes, toneColors } from '../theme';
+import { colors, shadowSoft, shadow, sizes, toneColors } from '../theme';
 
 const VARIANTS = {
   primary: { bg: colors.orange, fg: colors.navy, pressed: colors.orangeDark },
@@ -41,8 +41,32 @@ export function BigButton({ title, onPress, variant = 'primary', disabled, loadi
   );
 }
 
-export function Card({ children, style }) {
-  return <View style={[styles.card, style]}>{children}</View>;
+export function Card({ children, style, raised }) {
+  return <View style={[styles.card, raised && styles.cardRaised, style]}>{children}</View>;
+}
+
+// v0.5: barra de progreso (nivel, descargas…)
+export function ProgressBar({ value, color = colors.orange, track = '#DCE5EF', height = 14, style }) {
+  const v = Math.max(0, Math.min(1, typeof value === 'number' && Number.isFinite(value) ? value : 0));
+  return (
+    <View style={[{ height, borderRadius: height / 2, backgroundColor: track, overflow: 'hidden' }, style]} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(v * 100) }}>
+      <View style={{ width: `${v * 100}%`, height: '100%', borderRadius: height / 2, backgroundColor: color }} />
+    </View>
+  );
+}
+
+export function SectionTitle({ children, style }) {
+  return <Text style={[styles.sectionTitle, style]}>{children}</Text>;
+}
+
+// Contador rojo (no leídos)
+export function CountBadge({ value, style }) {
+  if (!value) return null;
+  return (
+    <View style={[styles.count, style]}>
+      <Text style={styles.countText}>{value}</Text>
+    </View>
+  );
 }
 
 export function Field({ label, hint, style, ...props }) {
@@ -55,14 +79,22 @@ export function Field({ label, hint, style, ...props }) {
   );
 }
 
-export function Header({ title, onBack, right }) {
+// v0.5: encabezado claro bajo la barra superior (que ya es azul marino), con botón "‹ Volver" grande.
+export function Header({ title, onBack, right, icon }) {
   return (
     <View style={styles.header}>
       {onBack ? (
-        <Pressable onPress={onBack} style={styles.back} hitSlop={10} accessibilityRole="button" accessibilityLabel="Volver">
+        <Pressable
+          onPress={onBack}
+          style={({ pressed }) => [styles.back, pressed && { backgroundColor: colors.navyDark }]}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Volver"
+        >
           <Text style={styles.backText}>‹ Volver</Text>
         </Pressable>
       ) : null}
+      {icon ? <Text style={styles.headerIcon}>{icon}</Text> : null}
       <Text style={styles.headerTitle} numberOfLines={1}>
         {title}
       </Text>
@@ -107,12 +139,17 @@ const styles = StyleSheet.create({
   btnSub: { fontSize: sizes.fontSmall, marginTop: 2, textAlign: 'center', fontWeight: '600' },
   card: {
     backgroundColor: colors.card,
-    borderRadius: sizes.radius,
+    borderRadius: 18,
     padding: sizes.pad,
     marginVertical: 8,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: '#DDE6EF',
+    ...shadowSoft,
   },
+  cardRaised: { ...shadow, borderWidth: 0 },
+  sectionTitle: { fontSize: 15, fontWeight: '900', color: colors.textSoft, textTransform: 'uppercase', letterSpacing: 0.6, marginTop: 14, marginBottom: 4 },
+  count: { minWidth: 26, height: 26, borderRadius: 13, backgroundColor: colors.red, paddingHorizontal: 7, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: colors.white },
+  countText: { color: colors.white, fontSize: 14, fontWeight: '900' },
   field: { marginVertical: 8 },
   label: { fontSize: sizes.font, fontWeight: '700', color: colors.text, marginBottom: 6 },
   input: {
@@ -127,17 +164,20 @@ const styles = StyleSheet.create({
   },
   hint: { fontSize: sizes.fontSmall, color: colors.textSoft, marginTop: 4 },
   header: {
-    backgroundColor: colors.navy,
-    paddingHorizontal: sizes.pad,
-    paddingTop: 14,
-    paddingBottom: 14,
+    backgroundColor: colors.white,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     flexDirection: 'row',
     alignItems: 'center',
     minHeight: 64,
+    borderBottomWidth: 1,
+    borderBottomColor: '#DDE6EF',
+    ...shadowSoft,
   },
-  back: { minHeight: 48, justifyContent: 'center', paddingRight: 14 },
-  backText: { color: colors.orange, fontSize: 20, fontWeight: '800' },
-  headerTitle: { flex: 1, color: colors.white, fontSize: 22, fontWeight: '800' },
+  back: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 24, backgroundColor: colors.navy, marginRight: 10 },
+  backText: { color: colors.white, fontSize: 18, fontWeight: '900' },
+  headerIcon: { fontSize: 24, marginRight: 8 },
+  headerTitle: { flex: 1, color: colors.navy, fontSize: 22, fontWeight: '900' },
   badge: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, alignSelf: 'flex-start' },
   badgeText: { fontSize: sizes.fontSmall, fontWeight: '800' },
   banner: { borderWidth: 2, borderRadius: sizes.radius, padding: 14, marginVertical: 8 },

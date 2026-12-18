@@ -204,6 +204,7 @@ const MAP_SCRIPT = `(function () {
     track.getLatLngs().forEach(function (ll) { b.extend(ll); });
     pinLayer.eachLayer(function (l) { b.extend(l.getLatLng()); });
     catchLayer.eachLayer(function (l) { b.extend(l.getLatLng()); });
+    Object.keys(others).forEach(function (id) { b.extend(others[id].m.getLatLng()); }); // v0.5: modo administrador
     if (!b.isValid()) return;
     programmatic = true; follow = false;
     if (b.getNorthEast().equals(b.getSouthWest())) map.setView(b.getCenter(), 15);

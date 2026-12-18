@@ -2,7 +2,7 @@
   "expo": {
     "name": "Kayak Seguro",
     "slug": "kayak-seguro",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -25,12 +25,10 @@
         "FOREGROUND_SERVICE_LOCATION",
         "POST_NOTIFICATIONS",
         "VIBRATE",
-        "CAMERA"
+        "CAMERA",
+        "RECORD_AUDIO"
       ],
-      "versionCode": 4,
-      "blockedPermissions": [
-        "android.permission.RECORD_AUDIO"
-      ]
+      "versionCode": 5
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -66,8 +64,8 @@
       [
         "expo-audio",
         {
-          "microphonePermission": false,
-          "recordAudioAndroid": false,
+          "microphonePermission": "Kayak Seguro usa el micrófono para el walkie-talkie con kayakistas cercanos.",
+          "recordAudioAndroid": true,
           "enableBackgroundPlayback": true
         }
       ]

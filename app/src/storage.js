@@ -18,6 +18,12 @@ const K = {
   // v4
   mapPrefs: 'ks.mapPrefs', // { base: 'calles'|'satelite'|'topo', overlay: 'nautico'|null }
   waNoteShown: 'ks.waBusinessNoteShown', // ya se mostró la nota sobre WhatsApp Business
+  // v0.5
+  conditions: 'ks.conditions', // último "tiempo actual" de la barra superior
+  tutorialDone: 'ks.tutorialDone', // el tutorial se mostró una vez
+  celebrated: 'ks.celebrated.', // + uid: ids de medallas/niveles ya celebrados
+  chatRead: 'ks.chatLastRead.', // + uid: último id de chat visto
+  walkieAuto: 'ks.walkieAutoplay', // '0' = no reproducir audios automáticamente
 };
 
 // v4: con un punto cada 5 s, 10 000 puntos son ~14 h sin señal.
@@ -137,6 +143,32 @@ export async function getWaNoteShown() {
 }
 export async function setWaNoteShown() {
   await AsyncStorage.setItem(K.waNoteShown, '1');
+}
+
+// ---- v0.5 ----
+export const getConditions = () => getJSON(K.conditions, null);
+export const setConditions = (c) => setJSON(K.conditions, c);
+export async function getTutorialDone() {
+  return (await AsyncStorage.getItem(K.tutorialDone)) === '1';
+}
+export async function setTutorialDone() {
+  await AsyncStorage.setItem(K.tutorialDone, '1');
+}
+// null = nunca se guardó (primera vez en este teléfono: se marcan en silencio)
+export const getCelebrated = (uid) => getJSON(K.celebrated + (uid || 'anon'), null);
+export const setCelebrated = (uid, ids) => setJSON(K.celebrated + (uid || 'anon'), ids || []);
+export async function getChatLastRead(uid) {
+  const v = Number(await AsyncStorage.getItem(K.chatRead + (uid || 'anon')));
+  return Number.isFinite(v) ? v : 0;
+}
+export async function setChatLastRead(uid, id) {
+  await AsyncStorage.setItem(K.chatRead + (uid || 'anon'), String(id || 0));
+}
+export async function getWalkieAutoplay() {
+  return (await AsyncStorage.getItem(K.walkieAuto)) !== '0';
+}
+export async function setWalkieAutoplay(on) {
+  await AsyncStorage.setItem(K.walkieAuto, on ? '1' : '0');
 }
 
 export async function clearSession() {

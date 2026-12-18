@@ -38,3 +38,30 @@ export const toneColors = {
   danger: { bg: colors.redSoft, fg: colors.red },
   muted: { bg: '#E3E9F0', fg: colors.textSoft },
 };
+
+// v0.5 — degradados (encabezados y tarjetas destacadas, dibujados con react-native-svg) y sombras.
+export const gradients = {
+  header: ['#071A33', '#13315C', '#1D4E89'], // azul marino -> océano
+  hero: ['#0B2545', '#1D4E89', '#1F7A8C'],
+  heroAlarm: ['#8A4B00', '#E06A00', '#FF8A00'],
+  heroDanger: ['#5E0910', '#8E0D17', '#C1121F'],
+  heroSea: ['#0F5C2B', '#157A3A', '#1F7A8C'],
+  drawer: ['#071A33', '#0B2545', '#13315C'],
+  gold: ['#8A6400', '#C9970C', '#F7D96B'],
+};
+
+export const shadow = {
+  elevation: 5,
+  shadowColor: '#071A33',
+  shadowOpacity: 0.18,
+  shadowRadius: 8,
+  shadowOffset: { width: 0, height: 3 },
+};
+
+export const shadowSoft = {
+  elevation: 2,
+  shadowColor: '#071A33',
+  shadowOpacity: 0.12,
+  shadowRadius: 4,
+  shadowOffset: { width: 0, height: 1 },
+};

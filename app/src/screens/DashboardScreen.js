@@ -1,9 +1,13 @@
-// Panel principal del kayakista.
+// Panel principal del kayakista (v0.5: tarjeta destacada con el estado y el botón de zarpe, accesos rápidos,
+// "Mi nivel" y contactos de emergencia).
 import React from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Badge, Banner, BigButton, Card } from '../components/ui';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Banner, BigButton, Card, CountBadge, SectionTitle } from '../components/ui';
 import { ConnectionBadge } from '../components/Alerts';
-import { colors, sizes } from '../theme';
+import Gradient from '../components/Gradient';
+import { LevelCard } from './GameScreen';
+import { useTutorialTarget } from '../components/Tutorial';
+import { colors, gradients, shadow, sizes } from '../theme';
 import { emergencyReasonText, formatClockDay, formatPhone, statusInfo } from '../logic';
 
 function greeting(now = new Date()) {
@@ -11,6 +15,32 @@ function greeting(now = new Date()) {
   if (h < 12) return 'Buenos días';
   if (h < 20) return 'Buenas tardes';
   return 'Buenas noches';
+}
+
+const HERO = { none: gradients.hero, active: gradients.heroSea, returning: gradients.heroSea, alarm: gradients.heroAlarm, emergency: gradients.heroDanger };
+
+function Tile({ icon, label, sub, onPress, badge, target, tone, disabled }) {
+  return (
+    <View style={styles.tileWrap} {...(target || {})}>
+      <Pressable
+        onPress={onPress}
+        style={({ pressed }) => [styles.tile, tone === 'danger' && styles.tileDanger, disabled && styles.tileDisabled, pressed && styles.tilePressed]}
+        accessibilityRole="button"
+        accessibilityLabel={badge ? `${label}, ${badge} sin leer` : label}
+      >
+        <Text style={styles.tileIcon}>{icon}</Text>
+        <Text style={[styles.tileLabel, tone === 'danger' && { color: colors.red }]} numberOfLines={2}>
+          {label}
+        </Text>
+        {sub ? (
+          <Text style={styles.tileSub} numberOfLines={1}>
+            {sub}
+          </Text>
+        ) : null}
+        <CountBadge value={badge} style={styles.tileBadge} />
+      </Pressable>
+    </View>
+  );
 }
 
 export default function DashboardScreen({
@@ -25,80 +55,118 @@ export default function DashboardScreen({
   onOpenTrip,
   onContacts,
   onSettings,
-  onLogout,
+  onExit,
   onLogbook,
   onOfflineMaps,
   offlineZones,
-  onlineText,
+  game,
+  onGame,
+  onChat,
+  chatUnread,
+  onMap,
+  onReturnHome,
+  onSosInfo,
 }) {
   const st = statusInfo(trip ? trip.status : 'none');
   const firstName = ((user && user.name) || '').split(' ')[0];
   const noContacts = !contacts || contacts.length === 0;
+  const tZarpe = useTutorialTarget('dash.zarpe');
+  const tContacts = useTutorialTarget('dash.contacts');
+  const tChat = useTutorialTarget('dash.chat');
+  const tLevel = useTutorialTarget('dash.level');
+  const tMap = useTutorialTarget('dash.map');
+  const tSos = useTutorialTarget('dash.sos');
+  const tHome = useTutorialTarget('dash.returnHome');
+  const tLog = useTutorialTarget('dash.logbook');
+  const heroColors = HERO[trip ? trip.status : 'none'] || gradients.hero;
 
   return (
-    <ScrollView
-      style={styles.root}
-      contentContainerStyle={styles.body}
-      refreshControl={<RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} />}
-    >
-      <View style={styles.top}>
+    <ScrollView style={styles.root} contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} />}>
+      <View style={styles.hero}>
+        <Gradient colors={heroColors} radius={22} />
         <Text style={styles.hello}>
           {greeting()}
-          {firstName ? `, ${firstName}` : ''}
+          {firstName ? `, ${firstName}` : ''} 👋
         </Text>
-        <ConnectionBadge connected={connected} queued={queued} />
-        {onlineText ? (
-          <View style={styles.online}>
-            <Text style={styles.onlineText}>{onlineText}</Text>
+        <View style={styles.statusRow}>
+          <View style={styles.statusPill}>
+            <Text style={styles.statusPillText}>{st.label}</Text>
           </View>
-        ) : null}
-      </View>
-
-      <Card>
-        <Text style={styles.cardLabel}>Estado</Text>
-        <Badge text={st.label} tone={st.tone} style={styles.badge} />
-        <Text style={styles.cardText}>{st.description}</Text>
-        {trip && trip.status === 'emergency' ? <Text style={[styles.cardText, styles.danger]}>{emergencyReasonText(trip.emergencyReason)}</Text> : null}
+          <ConnectionBadge connected={connected} queued={queued} />
+        </View>
+        <Text style={styles.heroText}>{st.description}</Text>
+        {trip && trip.status === 'emergency' ? <Text style={[styles.heroText, styles.heroStrong]}>{emergencyReasonText(trip.emergencyReason)}</Text> : null}
         {trip && trip.status === 'returning' && trip.returnDeadline ? (
-          <Text style={styles.cardText}>Marca tu llegada antes de las {formatClockDay(trip.returnDeadline)}</Text>
+          <Text style={styles.heroText}>Marca tu llegada antes de las {formatClockDay(trip.returnDeadline)}</Text>
         ) : trip ? (
-          <Text style={styles.cardText}>Hora estimada de arribo: {formatClockDay(trip.eta)}</Text>
+          <Text style={styles.heroText}>Hora estimada de arribo: {formatClockDay(trip.eta)}</Text>
         ) : null}
-      </Card>
+        <View {...tZarpe}>
+          {trip ? (
+            <BigButton big title="⛵ Ver mi zarpe" subtitle="Mapa, cuenta regresiva y confirmaciones" onPress={onOpenTrip} style={styles.heroBtn} />
+          ) : (
+            <BigButton
+              big
+              title="⛵ Marcar zarpe"
+              subtitle={noContacts ? 'Primero agrega un contacto de emergencia' : 'Salir al mar con aviso automático'}
+              onPress={onZarpe}
+              disabled={noContacts}
+              style={styles.heroBtn}
+            />
+          )}
+        </View>
+      </View>
 
       {noContacts ? <Banner tone="danger" text="Agrega al menos un contacto de emergencia antes de zarpar." /> : null}
 
-      {trip ? (
-        <BigButton big title="Ver mi zarpe" subtitle="Mapa, cuenta regresiva y confirmaciones" onPress={onOpenTrip} />
-      ) : (
-        <BigButton big title="Marcar zarpe" subtitle={noContacts ? 'Primero agrega un contacto' : 'Salir al mar'} onPress={onZarpe} disabled={noContacts} />
-      )}
+      <SectionTitle>Accesos rápidos</SectionTitle>
+      <View style={styles.grid}>
+        <Tile icon="🗺️" label="Mapa" sub={trip ? 'en vivo' : 'tu zona'} onPress={onMap} target={tMap} />
+        <Tile icon="📻" label="Chat y walkie" sub="a 10 km" onPress={onChat} badge={chatUnread} target={tChat} />
+        <Tile icon="📒" label="Bitácora" sub="privada" onPress={onLogbook} target={tLog} />
+        <Tile icon="🏅" label="Medallas" sub={game ? `${game.unlockedCount}/${game.totalMedals}` : null} onPress={onGame} />
+        <Tile icon="🧭" label="Volver a casa" sub={trip ? 'cámara' : 'en el zarpe'} onPress={onReturnHome} target={tHome} disabled={!trip} />
+        <Tile icon="🆘" label="SOS" sub="cómo funciona" onPress={onSosInfo} target={tSos} tone="danger" />
+      </View>
 
-      <Card>
-        <Text style={styles.cardLabel}>Contactos de emergencia</Text>
-        {noContacts ? (
-          <Text style={styles.cardText}>Aún no tienes contactos. Recibirán un WhatsApp con tu última posición si no confirmas tu regreso.</Text>
-        ) : (
-          contacts.map((c, i) => (
-            <Text key={`${c.phone}-${i}`} style={styles.contact}>
-              • {c.name} — {formatPhone(c.phone)}
-            </Text>
-          ))
-        )}
-        <BigButton title={noContacts ? 'Agregar contactos' : 'Editar contactos'} variant="secondary" onPress={onContacts} />
-      </Card>
+      <View {...tLevel}>
+        <LevelCard game={game} onPress={onGame} compact />
+      </View>
 
-      <BigButton title="Bitácora de pesca" subtitle="Tus zarpes y capturas (privado)" variant="secondary" onPress={onLogbook} />
-      <BigButton
-        title="Mapas sin conexión"
-        subtitle={offlineZones ? `${offlineZones} zona(s) descargada(s)` : 'Descarga el mapa de tu zona antes de salir'}
-        variant="outline"
-        onPress={onOfflineMaps}
-      />
+      <View {...tContacts}>
+        <Card>
+          <Text style={styles.cardLabel}>🆘 Contactos de emergencia</Text>
+          {noContacts ? (
+            <Text style={styles.cardText}>Aún no tienes contactos. Recibirán un WhatsApp con tu última posición si no confirmas tu regreso.</Text>
+          ) : (
+            contacts.map((c, i) => (
+              <View key={`${c.phone}-${i}`} style={styles.contactRow}>
+                <View style={styles.contactAvatar}>
+                  <Text style={styles.contactInitial}>{String(c.name || '?').slice(0, 1).toUpperCase()}</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.contact}>{c.name}</Text>
+                  <Text style={styles.contactPhone}>{formatPhone(c.phone)}</Text>
+                </View>
+              </View>
+            ))
+          )}
+          <BigButton title={noContacts ? 'Agregar contactos' : 'Editar contactos'} variant="secondary" onPress={onContacts} />
+        </Card>
+      </View>
+
+      <Pressable onPress={onOfflineMaps} style={({ pressed }) => [styles.offline, pressed && { opacity: 0.9 }]} accessibilityRole="button">
+        <Text style={styles.offlineIcon}>📥</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.offlineTitle}>Mapas sin conexión</Text>
+          <Text style={styles.offlineSub}>{offlineZones ? `${offlineZones} zona(s) descargada(s)` : 'Descarga el mapa de tu zona antes de salir'}</Text>
+        </View>
+        <Text style={styles.chev}>›</Text>
+      </Pressable>
 
       <View style={styles.row}>
-        <BigButton title="Configuración" variant="outline" onPress={onSettings} style={styles.half} />
-        <BigButton title="Cerrar sesión" variant="outline" onPress={onLogout} style={styles.half} />
+        <BigButton title="⚙️ Configuración" variant="outline" onPress={onSettings} style={styles.half} />
+        <BigButton title="🚪 Salir" variant="outline" onPress={onExit} style={styles.half} />
       </View>
     </ScrollView>
   );
@@ -106,16 +174,37 @@ export default function DashboardScreen({
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
-  body: { padding: sizes.pad, paddingTop: 20, paddingBottom: 40 },
-  top: { marginBottom: 6 },
-  hello: { fontSize: sizes.title, fontWeight: '900', color: colors.navy, marginBottom: 8 },
-  cardLabel: { fontSize: sizes.fontSmall, fontWeight: '800', color: colors.textSoft, textTransform: 'uppercase', marginBottom: 6 },
-  badge: { marginBottom: 8 },
+  body: { padding: sizes.pad, paddingTop: 14, paddingBottom: 40 },
+  hero: { borderRadius: 22, padding: 16, overflow: 'hidden', ...shadow },
+  hello: { fontSize: 26, fontWeight: '900', color: colors.white },
+  statusRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 8 },
+  statusPill: { backgroundColor: 'rgba(255,255,255,0.18)', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, borderWidth: 1, borderColor: 'rgba(255,255,255,0.4)' },
+  statusPillText: { color: colors.white, fontSize: 15, fontWeight: '900' },
+  heroText: { fontSize: 17, color: colors.white, lineHeight: 24, marginTop: 8, fontWeight: '600' },
+  heroStrong: { fontWeight: '900' },
+  heroBtn: { marginTop: 14, ...shadow },
+  cardLabel: { fontSize: sizes.fontSmall, fontWeight: '900', color: colors.textSoft, textTransform: 'uppercase', marginBottom: 8 },
   cardText: { fontSize: sizes.font, color: colors.text, lineHeight: 25 },
-  danger: { color: colors.red, fontWeight: '800' },
-  contact: { fontSize: sizes.font, color: colors.text, fontWeight: '600', marginVertical: 3 },
-  row: { flexDirection: 'row', justifyContent: 'space-between' },
-  online: { alignSelf: 'flex-start', backgroundColor: colors.navy, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, marginTop: 8 },
-  onlineText: { color: colors.white, fontSize: 15, fontWeight: '800' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -4 },
+  tileWrap: { width: '33.333%', padding: 4 },
+  tile: { minHeight: 104, borderRadius: 18, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center', padding: 8, borderWidth: 1, borderColor: '#DDE6EF', ...shadow, elevation: 3 },
+  tileDanger: { borderColor: colors.red, borderWidth: 2 },
+  tileDisabled: { opacity: 0.55 },
+  tilePressed: { backgroundColor: '#E3ECF6' },
+  tileIcon: { fontSize: 32 },
+  tileLabel: { fontSize: 16, fontWeight: '900', color: colors.navy, textAlign: 'center', marginTop: 4 },
+  tileSub: { fontSize: 12, fontWeight: '800', color: colors.textSoft, marginTop: 1 },
+  tileBadge: { position: 'absolute', top: 6, right: 6 },
+  contactRow: { flexDirection: 'row', alignItems: 'center', marginVertical: 4 },
+  contactAvatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.sea, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
+  contactInitial: { color: colors.white, fontWeight: '900', fontSize: 18 },
+  contact: { fontSize: sizes.font, color: colors.text, fontWeight: '800' },
+  contactPhone: { fontSize: 15, color: colors.textSoft, fontWeight: '600' },
+  offline: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.white, borderRadius: 18, padding: 14, minHeight: 72, marginVertical: 8, borderWidth: 1, borderColor: '#DDE6EF', ...shadow, elevation: 2 },
+  offlineIcon: { fontSize: 28, marginRight: 12 },
+  offlineTitle: { fontSize: 18, fontWeight: '900', color: colors.navy },
+  offlineSub: { fontSize: 14, fontWeight: '700', color: colors.textSoft },
+  chev: { fontSize: 30, color: colors.navy, fontWeight: '900' },
+  row: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 },
   half: { flex: 1, marginHorizontal: 4 },
 });

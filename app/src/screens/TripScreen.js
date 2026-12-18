@@ -7,7 +7,9 @@ import { Badge, BigButton, Card } from '../components/ui';
 import { ConnectionBadge } from '../components/Alerts';
 import SosButton from '../components/SosButton';
 import WeatherCard from '../components/WeatherCard';
-import { colors, sizes } from '../theme';
+import { colors, gradients, shadow, sizes } from '../theme';
+import Gradient from '../components/Gradient';
+import { useTutorialTarget } from '../components/Tutorial';
 import { api, supabaseUrl } from '../data';
 import { formatUTM } from '../lib/utm';
 import { SENSITIVITY_LABELS } from '../capsizeLogic';
@@ -84,6 +86,19 @@ export default function TripScreen({
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [weatherError, setWeatherError] = useState(null);
   const [showWeather, setShowWeather] = useState(false);
+  // v0.5: elementos marcados para el tutorial (los del ScrollView se desplazan a la vista antes de resaltarlos)
+  const scrollRef = useRef(null);
+  const ys = useRef({});
+  const scrollTo = (k) => () => scrollRef.current && scrollRef.current.scrollTo({ y: Math.max(0, (ys.current[k] || 0) - 60), animated: false });
+  const layoutY = (k) => (e) => {
+    ys.current[k] = e.nativeEvent.layout.y;
+  };
+  const tMap = useTutorialTarget('trip.map');
+  const tSos = useTutorialTarget('trip.sos');
+  const tCount = useTutorialTarget('trip.countdown', { onShow: scrollTo('countdown') });
+  const tConfirm = useTutorialTarget('trip.confirm', { onShow: scrollTo('confirm') });
+  const tHome = useTutorialTarget('trip.returnHome', { onShow: scrollTo('home') });
+  const tCatch = useTutorialTarget('trip.catch', { onShow: scrollTo('catch') });
 
   useEffect(() => {
     if (mapFocus && mapRef.current) {
@@ -170,7 +185,7 @@ export default function TripScreen({
     if (me && mapRef.current) mapRef.current.center(me.lat, me.lon, 15);
   };
 
-  const mapHeight = Math.round(Dimensions.get('window').height * 0.4);
+  const mapHeight = Math.round(Dimensions.get('window').height * 0.36);
 
   return (
     <View style={styles.root}>
@@ -182,11 +197,6 @@ export default function TripScreen({
         <View style={{ flex: 1 }} />
         <ConnectionBadge connected={connected} queued={queued} />
       </View>
-      {onlineText ? (
-        <View style={styles.onlineRow}>
-          <Text style={styles.onlineText}>{onlineText}</Text>
-        </View>
-      ) : null}
       {emergency && emergencyHidden ? (
         <Pressable onPress={onShowEmergency} style={styles.redBar} accessibilityRole="button" accessibilityLabel="Emergencia activa. Abrir el aviso">
           <Text style={styles.redBarText}>🆘 Emergencia activa — toca para abrir el aviso{alarmPlaying ? ' (alarma sonando)' : ''}</Text>
@@ -208,7 +218,7 @@ export default function TripScreen({
         </View>
       ) : null}
 
-      <View style={{ height: mapHeight }}>
+      <View style={{ height: mapHeight }} {...tMap}>
         <KayakMap
           ref={mapRef}
           me={me}
@@ -236,7 +246,7 @@ export default function TripScreen({
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.body}>
+      <ScrollView ref={scrollRef} contentContainerStyle={styles.body}>
         {emergency ? (
           <Card style={styles.emergencyCard}>
             <Text style={styles.emergencyTitle}>{trip.emergencyReason === 'sos' || trip.emergencyReason === 'vuelco' ? 'SOS enviado' : 'Emergencia activada'}</Text>
@@ -249,15 +259,18 @@ export default function TripScreen({
           </Card>
         ) : null}
 
-        <BigButton
-          big
-          variant="success"
-          title="🧭 Volver a casa (cámara)"
-          subtitle="Línea verde hacia tu punto de zarpe en la cámara"
-          onPress={onReturnHome}
-        />
+        <View {...tHome} onLayout={layoutY('home')}>
+          <BigButton
+            big
+            variant="success"
+            title="🧭 Volver a casa (cámara)"
+            subtitle="Línea verde hacia tu punto de zarpe en la cámara"
+            onPress={onReturnHome}
+          />
+        </View>
 
-        <View style={[styles.countdown, { backgroundColor: tone.bg }]}>
+        <View {...tCount} onLayout={layoutY('countdown')} style={[styles.countdown, { backgroundColor: tone.bg }]}>
+          {toneKey === 'normal' ? <Gradient colors={gradients.hero} radius={sizes.radius} /> : null}
           <Text style={[styles.cdLabel, { color: tone.fg }]}>{toneLabel}</Text>
           <Text style={[styles.cdValue, { color: tone.fg }]}>{cd.text}</Text>
           {target.kind === 'return' ? (
@@ -277,6 +290,7 @@ export default function TripScreen({
           {trackingNote ? <Text style={styles.note}>{trackingNote}</Text> : null}
         </Card>
 
+        <View {...tConfirm} onLayout={layoutY('confirm')}>
         {!emergency && !returning ? (
           <BigButton big variant="success" title="Estoy bien, voy de regreso" onPress={onConfirm} loading={busy} />
         ) : null}
@@ -290,8 +304,11 @@ export default function TripScreen({
           />
         ) : null}
         <BigButton big variant="primary" title="Llegué a tierra" onPress={onArrive} disabled={busy} />
+        </View>
 
-        <BigButton big variant="secondary" title="🐟 Registrar captura" subtitle="Bitácora privada" onPress={onAddCatch} />
+        <View {...tCatch} onLayout={layoutY('catch')}>
+          <BigButton big variant="secondary" title="🐟 Registrar captura" subtitle="Bitácora privada · suma puntos y medallas" onPress={onAddCatch} />
+        </View>
         {catches && catches.length ? (
           <Card>
             <Text style={styles.label}>Capturas de este zarpe ({catches.length}) · privado</Text>
@@ -375,7 +392,7 @@ export default function TripScreen({
         )}
       </ScrollView>
 
-      <View style={styles.sosBar}>
+      <View style={styles.sosBar} {...tSos}>
         <SosButton onActivate={onSos} pendingText={sosPending ? 'SOS en cola: reintentando…' : emergency ? 'Emergencia activa' : null} />
       </View>
     </View>
@@ -412,7 +429,7 @@ const styles = StyleSheet.create({
   mapBtnText: { fontSize: 17, fontWeight: '900', color: colors.navy },
   mapBtnTextOn: { color: colors.white },
   body: { padding: sizes.pad, paddingBottom: 48 },
-  countdown: { borderRadius: sizes.radius, padding: 16, alignItems: 'center', marginBottom: 6 },
+  countdown: { borderRadius: sizes.radius, padding: 16, alignItems: 'center', marginBottom: 6, overflow: 'hidden', ...shadow },
   cdLabel: { fontSize: sizes.font, fontWeight: '800' },
   cdValue: { fontSize: 58, fontWeight: '900', fontVariant: ['tabular-nums'], letterSpacing: 1 },
   cdSub: { fontSize: sizes.font, fontWeight: '700' },

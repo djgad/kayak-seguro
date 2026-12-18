@@ -37,6 +37,11 @@ import { addCatch, addCatchQueueListener, flushCatches, queuedToCatch } from './
 import { startCapsizeMonitor } from './src/capsize';
 import { listZones, rangesOfZones } from './src/tiles';
 import { addSosAlarmListener, startSosAlarm, stopSosAlarm } from './src/sosAlarm';
+// v0.5
+import { cachedConditions, fetchConditions, quickPoint } from './src/conditions';
+import { conditionsTexts, needsRefresh } from './src/conditionsLogic';
+import { CHAT_POLL_IDLE_MS, CHAT_POLL_OPEN_MS, countUnread, maxId, mergeMessages, parseChatRows, relativeTimeEs, validateChatBody } from './src/chatLogic';
+import { catchPoints, gameState, newUnlocks } from './src/gameLogic';
 
 import LoginScreen from './src/screens/LoginScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
@@ -53,6 +58,14 @@ import { AlarmModal, EmergencyModal } from './src/components/Alerts';
 import CapsizePrompt from './src/components/CapsizePrompt';
 import SosPendingModal from './src/components/SosPendingModal';
 import CatchForm from './src/components/CatchForm';
+import TopBar from './src/components/TopBar';
+import Drawer from './src/components/Drawer';
+import TutorialProvider from './src/components/Tutorial';
+import Celebration from './src/components/Celebration';
+import ChatScreen from './src/screens/ChatScreen';
+import GameScreen from './src/screens/GameScreen';
+import AdminScreen from './src/screens/AdminScreen';
+import MapScreen from './src/screens/MapScreen';
 
 const OPEN_STATUSES = ['active', 'alarm', 'returning', 'emergency'];
 const NEARBY_POLL_MS = 10000;
@@ -117,6 +130,24 @@ export default function App() {
   const [sosWa, setSosWa] = useState(NO_SOS_WA); // WhatsApp abierto en este SOS (para "Enviar también a …")
   const [waNote, setWaNote] = useState(false); // nota de WhatsApp Business (se muestra una sola vez)
   const [nearbyHidden, setNearbyHidden] = useState(null); // aviso de kayakista cercano cerrado con ✕
+  // v0.5
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [conditions, setConditionsState] = useState(null); // tiempo actual de la barra superior
+  const [conditionsLoading, setConditionsLoading] = useState(false);
+  const [fallbackPos, setFallbackPos] = useState(null); // posición sin zarpe (tiempo y chat)
+  const [chatMessages, setChatMessages] = useState([]);
+  const [chatLoaded, setChatLoaded] = useState(false);
+  const [chatError, setChatError] = useState(null);
+  const [chatLastRead, setChatLastRead] = useState(0);
+  const [chatSinceId, setChatSinceId] = useState(null);
+  const [walkieAuto, setWalkieAuto] = useState(true);
+  const [allCatches, setAllCatches] = useState([]);
+  const [catchesReady, setCatchesReady] = useState(false);
+  const [catchesLoading, setCatchesLoading] = useState(false);
+  const [catchesError, setCatchesError] = useState(null);
+  const [celebration, setCelebration] = useState(null);
+  const [xpToast, setXpToast] = useState(null);
 
   // Refs para los manejadores de tiempo real / GPS (evitan cierres con estado viejo)
   const tripRef = useRef(null);
@@ -126,6 +157,14 @@ export default function App() {
   const lastNearbyRef = useRef(null);
   const emergencyRef = useRef(null);
   emergencyRef.current = emergency;
+  const tutorialRef = useRef(null);
+  const fallbackRef = useRef({ pos: null, at: 0 });
+  const conditionsRef = useRef(null);
+  conditionsRef.current = conditions;
+  const celebratedRef = useRef(null); // Set de ids ya celebrados (null = aún no se lee)
+  const lastPointsRef = useRef(null);
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
   tripRef.current = trip;
   userRef.current = user;
   myPosRef.current = myPos;
@@ -197,6 +236,8 @@ export default function App() {
     const t = tripRef.current;
     const saved = (done || []).map((d) => d.saved).filter((c) => c && t && c.tripId === t.id);
     if (saved.length) setTripCatches((prev) => [...saved, ...prev.filter((p) => !saved.some((x) => x.id === p.id))]);
+    const all = (done || []).map((d) => d.saved).filter(Boolean);
+    if (all.length) setAllCatches((prev) => [...all, ...prev.filter((p) => !all.some((x) => x.id === p.id))]);
   }, []);
 
   const reloadZones = useCallback(async () => {
@@ -250,6 +291,13 @@ export default function App() {
       setUserState(null);
       setContacts([]);
       setKayakers([]);
+      setIsAdmin(false);
+      setChatMessages([]);
+      setChatLoaded(false);
+      setAllCatches([]);
+      setCatchesReady(false);
+      celebratedRef.current = null;
+      setDrawerOpen(false);
       setScreen('login');
     } finally {
       loggingOut.current = false;
@@ -449,6 +497,189 @@ export default function App() {
     };
   }, [token, appActive]);
 
+  // ---------- v0.5 ----------
+  // Posición "rápida" para el tiempo y el chat cuando no hay zarpe (sin pedir permiso; el chat sí lo pide)
+  const anyPos = myPos || fallbackPos;
+  const anyPosRef = useRef(anyPos);
+  anyPosRef.current = anyPos;
+  const refreshFallback = useCallback(async ({ ask = false, force = false } = {}) => {
+    const f = fallbackRef.current;
+    if (!force && f.pos && Date.now() - f.at < 10 * 60000) return f.pos;
+    const p = await quickPoint({ ask });
+    if (p) {
+      fallbackRef.current = { pos: p, at: Date.now() };
+      setFallbackPos(p);
+    }
+    return p || f.pos;
+  }, []);
+
+  // Último tiempo guardado (para mostrar algo sin internet)
+  useEffect(() => {
+    cachedConditions()
+      .then((c) => c && setConditionsState((cur) => cur || c))
+      .catch(() => {});
+    storage.getWalkieAutoplay().then(setWalkieAuto).catch(() => {});
+  }, []);
+
+  // Tiempo actual en la barra superior: se revisa cada minuto y se consulta cada 10 min (o si te moviste ~5 km)
+  const refreshConditions = useCallback(async (force = false) => {
+    let p = myPosRef.current;
+    if (!p) p = await refreshFallback();
+    if (!p) return;
+    if (!force && !needsRefresh(conditionsRef.current, Date.now(), p)) return;
+    setConditionsLoading(true);
+    try {
+      setConditionsState(await fetchConditions(p.lat, p.lon));
+    } catch {
+      // sin internet: queda el último valor guardado
+    } finally {
+      setConditionsLoading(false);
+    }
+  }, [refreshFallback]);
+  useEffect(() => {
+    if (!token || !appActive) return undefined;
+    refreshConditions();
+    const iv = setInterval(() => refreshConditions(), 60000);
+    return () => clearInterval(iv);
+  }, [token, appActive, refreshConditions]);
+
+  // ¿Es administrador? (kayak_is_admin). Si falla, el menú no muestra el modo administrador.
+  useEffect(() => {
+    if (!userId) return undefined;
+    let alive = true;
+    api
+      .isAdmin()
+      .then((v) => alive && setIsAdmin(!!v))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [userId]);
+
+  // Chat: cada 5 s con la pantalla del chat abierta y cada 30 s en el resto (para el contador de no leídos)
+  const chatMaxRef = useRef(0);
+  chatMaxRef.current = maxId(chatMessages);
+  const pollChat = useCallback(async () => {
+    const p = anyPosRef.current;
+    if (!p) return;
+    try {
+      const rows = await api.chatNearby(p.lat, p.lon, chatMaxRef.current);
+      const msgs = parseChatRows(rows);
+      if (msgs.length) setChatMessages((prev) => mergeMessages(prev, msgs));
+      setChatError(null);
+      setChatLoaded(true);
+    } catch (e) {
+      setChatError(e.status === 0 ? 'Sin conexión: se reintenta solo.' : e.message);
+    }
+  }, []);
+  const onChatScreen = screen === 'chat';
+  const hasAnyPos = !!anyPos;
+  useEffect(() => {
+    if (!token || !appActive || !hasAnyPos) return undefined;
+    pollChat();
+    const iv = setInterval(pollChat, onChatScreen ? CHAT_POLL_OPEN_MS : CHAT_POLL_IDLE_MS);
+    return () => clearInterval(iv);
+  }, [token, appActive, onChatScreen, hasAnyPos, pollChat]);
+  useEffect(() => {
+    if (!userId) return;
+    storage.getChatLastRead(userId).then(setChatLastRead).catch(() => {});
+  }, [userId]);
+  // Con el chat abierto todo queda leído
+  useEffect(() => {
+    if (!onChatScreen || !userId) return;
+    const m = maxId(chatMessages);
+    if (m > chatLastRead) {
+      setChatLastRead(m);
+      storage.setChatLastRead(userId, m).catch(() => {});
+    }
+  }, [onChatScreen, chatMessages, chatLastRead, userId]);
+  const chatUnread = onChatScreen ? 0 : countUnread(chatMessages, chatLastRead);
+
+  // Juego: todas mis capturas (para XP, nivel y medallas)
+  const catchesReadyRef = useRef(false);
+  catchesReadyRef.current = catchesReady;
+  const loadAllCatches = useCallback(async () => {
+    setCatchesLoading(true);
+    try {
+      const r = await api.catches(1000);
+      setAllCatches((r && r.catches) || []);
+      setCatchesReady(true);
+      setCatchesError(null);
+    } catch (e) {
+      setCatchesError(e.status === 0 ? 'Sin conexión: se muestran las capturas guardadas en este teléfono.' : e.message);
+    } finally {
+      setCatchesLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    if (!userId) return undefined;
+    loadAllCatches();
+    // si no se pudo (sin señal), se reintenta cada 2 min hasta lograrlo
+    const iv = setInterval(() => {
+      if (!catchesReadyRef.current) loadAllCatches();
+    }, 120000);
+    return () => clearInterval(iv);
+  }, [userId, loadAllCatches]);
+  const allCatchList = useMemo(() => {
+    const queuedList = catchQueue.map(queuedToCatch);
+    const ids = new Set(allCatches.map((c) => c.id));
+    return [...queuedList.filter((q) => !ids.has(q.id)), ...allCatches];
+  }, [allCatches, catchQueue]);
+  const game = useMemo(() => gameState(allCatchList), [allCatchList]);
+
+  // Celebraciones: una sola vez por medalla/nivel (guardado en el teléfono). La primera vez en este teléfono
+  // se marcan en silencio las que ya tenías.
+  useEffect(() => {
+    if (!catchesReady || !userId) return;
+    let alive = true;
+    (async () => {
+      if (!celebratedRef.current) {
+        const stored = await storage.getCelebrated(userId).catch(() => null);
+        if (!alive) return;
+        if (!stored) {
+          celebratedRef.current = new Set(game.unlockedIds);
+          storage.setCelebrated(userId, game.unlockedIds).catch(() => {});
+          return;
+        }
+        celebratedRef.current = new Set(stored);
+      }
+      const n = newUnlocks(game, celebratedRef.current);
+      if (!n.any) return;
+      n.medals.forEach((m) => celebratedRef.current.add(m.id));
+      storage.setCelebrated(userId, [...celebratedRef.current]).catch(() => {});
+      setCelebration({ ...n, points: lastPointsRef.current });
+      lastPointsRef.current = null;
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [game, catchesReady, userId]);
+
+  // Tutorial: una vez después del primer ingreso (desde el panel)
+  useEffect(() => {
+    if (booting || !token || screen !== 'dashboard') return undefined;
+    let alive = true;
+    const t = setTimeout(() => {
+      storage
+        .getTutorialDone()
+        .then((done) => {
+          if (!done && alive && screenRef.current === 'dashboard' && tutorialRef.current) tutorialRef.current.start();
+        })
+        .catch(() => {});
+    }, 1500);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [booting, token, screen]);
+
+  // Aviso "+N XP" tras guardar una captura sin medalla nueva
+  useEffect(() => {
+    if (!xpToast) return undefined;
+    const t = setTimeout(() => setXpToast(null), 3500);
+    return () => clearTimeout(t);
+  }, [xpToast]);
+
   // Reintento periódico de la cola y sincronización al volver a primer plano
   useEffect(() => {
     if (!token) return undefined;
@@ -509,18 +740,19 @@ export default function App() {
         setScreen(tripRef.current ? 'trip' : 'dashboard');
         return true;
       }
-      if (screen === 'offline' || screen === 'logbook') {
+      if (screen === 'offline' || screen === 'logbook' || screen === 'chat' || screen === 'game' || screen === 'map') {
+        if (screen === 'logbook') loadAllCatches();
         setScreen(subReturn === 'trip' && tripRef.current ? 'trip' : 'dashboard');
         return true;
       }
-      if (screen === 'contacts' || screen === 'zarpe' || screen === 'trip') {
+      if (screen === 'contacts' || screen === 'zarpe' || screen === 'trip' || screen === 'admin') {
         setScreen('dashboard');
         return true;
       }
       return false;
     });
     return () => sub.remove();
-  }, [screen, settingsReturn, subReturn]);
+  }, [screen, settingsReturn, subReturn, loadAllCatches]);
 
   // ---------- Detección de vuelco (sólo con zarpe abierto y la app en primer plano) ----------
   const tripId = trip ? trip.id : null;
@@ -774,8 +1006,15 @@ export default function App() {
     try {
       const data = { ...value, lat: p.lat, lon: p.lon, t: new Date().toISOString() };
       const r = await addCatch(t.id, data);
-      if (r.saved) setTripCatches((prev) => [r.saved, ...prev]);
+      if (r.saved) {
+        setTripCatches((prev) => [r.saved, ...prev]);
+        setAllCatches((prev) => [r.saved, ...prev.filter((x) => x.id !== r.saved.id)]);
+      }
       setCatchFormOpen(false);
+      // v0.5: puntos de la captura (la celebración, si hay medalla o nivel nuevo, la muestra el efecto del juego)
+      const pts = catchPoints(data).total;
+      lastPointsRef.current = pts;
+      setXpToast(`+${pts} XP 🎣 ${data.species || ''}`.trim());
       if (r.queued) Alert.alert('Captura guardada', 'Sin señal: quedó guardada en el teléfono y se enviará cuando haya conexión.');
     } catch (e) {
       Alert.alert('No se pudo guardar la captura', e.message);
@@ -832,6 +1071,144 @@ export default function App() {
     }
   };
 
+  // ---------- v0.5: menú, chat, salir ----------
+  const goZarpe = () => {
+    if (tripRef.current) {
+      setScreen('trip');
+      return;
+    }
+    if (!contacts.length) {
+      Alert.alert('Contactos de emergencia', 'Agrega al menos un contacto de emergencia antes de zarpar.');
+      setScreen('contacts');
+      return;
+    }
+    setScreen('zarpe');
+  };
+
+  const openChat = (from) => {
+    setChatSinceId(chatLoaded ? maxId(chatMessages) : null);
+    openSub('chat', from || (screen === 'trip' ? 'trip' : 'dashboard'));
+  };
+
+  const exitApp = () => {
+    Alert.alert(
+      'Salir de la aplicación',
+      tripRef.current
+        ? 'Tienes un zarpe activo. Para seguir registrando tu ruta, Kayak Seguro debe quedar abierta (puede estar en segundo plano o con la pantalla apagada).\n\nSi sales igual, la alarma sigue funcionando en el servidor: si no confirmas a tiempo se avisará a tus contactos de emergencia.'
+        : '¿Cerrar Kayak Seguro?',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: tripRef.current ? 'Salir igual' : 'Salir', style: 'destructive', onPress: () => BackHandler.exitApp() },
+      ],
+    );
+  };
+
+  const showSosInfo = () =>
+    Alert.alert(
+      '🆘 Botón SOS',
+      'Durante el zarpe, mantén presionado 3 segundos el botón rojo SOS:\n\n• Suena una alarma fuerte y vibra el teléfono.\n• Se avisa al instante a tus contactos de emergencia y a los kayakistas cercanos.\n• Se abre WhatsApp con tu posición lista para enviar.\n• Sin señal, el SOS queda en cola y se reintenta cada 10 s.\n\nSi fue una falsa alarma, toca "Estoy a salvo". Emergencias marítimas: 137.',
+      [
+        { text: 'Llamar 137', onPress: callArmada },
+        { text: 'Entendido', style: 'cancel' },
+      ],
+    );
+
+  const onReturnHomeTile = () => {
+    if (tripRef.current) setScreen('ar');
+    else Alert.alert('Volver a casa', 'Disponible durante un zarpe: la cámara muestra una línea verde hacia tu punto de zarpe.');
+  };
+
+  const showConditions = () => {
+    const c = conditions;
+    const t = conditionsTexts(c);
+    Alert.alert(
+      c ? `${c.icon} ${c.text}` : 'Tiempo actual',
+      c
+        ? `Temperatura: ${t.temp}\nViento: ${t.wind || '—'} (de donde viene)\nRáfagas: ${c.gustKn === null ? '—' : `${Math.round(c.gustKn)} kn · ${Math.round(c.gustKmh)} km/h`}\nOleaje: ${c.waveM === null ? 'sin datos' : t.wave.replace('olas ', '')}\n\nActualizado ${relativeTimeEs(c.at, Date.now())} · Datos: Open-Meteo.com`
+        : 'Sin datos del tiempo: se necesita tu posición GPS e internet.',
+      [
+        { text: 'Cerrar', style: 'cancel' },
+        { text: 'Actualizar', onPress: () => refreshFallback({ ask: true, force: !myPosRef.current }).then(() => refreshConditions(true)) },
+      ],
+    );
+  };
+
+  const chatPoint = async () => anyPosRef.current || (await refreshFallback({ ask: true, force: true }));
+  const sendChatText = async (text) => {
+    const v = validateChatBody(text);
+    if (!v.ok) throw new Error(v.error);
+    const p = await chatPoint();
+    if (!p) throw new Error('Sin posición GPS: activa la ubicación para usar el chat.');
+    await api.chatSend(p.lat, p.lon, { body: v.value });
+    await pollChat();
+  };
+  const sendChatVoice = async ({ uri, durationMs }) => {
+    const p = await chatPoint();
+    if (!p) throw new Error('Sin posición GPS: activa la ubicación para usar el walkie-talkie.');
+    const path = await api.uploadWalkie(uri);
+    await api.chatSend(p.lat, p.lon, { audioPath: path, durationMs });
+    await pollChat();
+  };
+
+  const onMenuSelect = (id) => {
+    setDrawerOpen(false);
+    const from = screen === 'trip' ? 'trip' : 'dashboard';
+    switch (id) {
+      case 'inicio':
+        setScreen('dashboard');
+        break;
+      case 'zarpe':
+        goZarpe();
+        break;
+      case 'mapa':
+        if (tripRef.current) setScreen('trip');
+        else openSub('map', 'dashboard');
+        break;
+      case 'chat':
+        openChat(from);
+        break;
+      case 'bitacora':
+        openSub('logbook', from);
+        break;
+      case 'juego':
+        loadAllCatches();
+        openSub('game', from);
+        break;
+      case 'contactos':
+        setScreen('contacts');
+        break;
+      case 'offline':
+        openSub('offline', from);
+        break;
+      case 'tutorial':
+        setTimeout(() => tutorialRef.current && tutorialRef.current.start(), 300);
+        break;
+      case 'config':
+        openSettings(screen === 'settings' ? settingsReturn : screen === 'trip' ? 'trip' : 'dashboard');
+        break;
+      case 'admin':
+        setScreen('admin');
+        break;
+      case 'logout':
+        onLogout();
+        break;
+      case 'salir':
+        exitApp();
+        break;
+      default:
+        break;
+    }
+  };
+
+  const onTutorialStep = (step) => {
+    setDrawerOpen(false);
+    if (step.screen === 'trip' && tripRef.current) setScreen('trip');
+    else setScreen('dashboard');
+  };
+
+  const menuCurrent =
+    { dashboard: 'inicio', trip: 'zarpe', zarpe: 'zarpe', map: 'mapa', chat: 'chat', logbook: 'bitacora', game: 'juego', contacts: 'contactos', offline: 'offline', settings: 'config', admin: 'admin' }[screen] || null;
+
   // ---------- Render ----------
   const mode = alarmMode(trip, now);
   const emergencyKey = trip ? `${trip.id}|${trip.emergencyAt || ''}|${trip.emergencyReason || ''}` : '';
@@ -865,7 +1242,55 @@ export default function App() {
   } else if (screen === 'offline') {
     content = <OfflineMapsScreen myPos={myPos} zones={zones} onZonesChanged={reloadZones} onBack={closeSub} />;
   } else if (screen === 'logbook') {
-    content = <LogbookScreen onBack={closeSub} offlineRanges={offlineRanges} />;
+    content = (
+      <LogbookScreen
+        onBack={() => {
+          loadAllCatches();
+          closeSub();
+        }}
+        offlineRanges={offlineRanges}
+      />
+    );
+  } else if (screen === 'chat') {
+    content = (
+      <ChatScreen
+        messages={chatMessages}
+        position={anyPos}
+        onRequestPosition={() =>
+          refreshFallback({ ask: true, force: true }).then((p) => {
+            if (!p) Alert.alert('Ubicación', 'No se pudo obtener tu posición. Activa el GPS y el permiso de ubicación de Kayak Seguro.');
+          })
+        }
+        onSendText={sendChatText}
+        onSendVoice={sendChatVoice}
+        onBack={closeSub}
+        loading={!chatLoaded && !!anyPos}
+        loaded={chatLoaded}
+        error={chatError}
+        autoplay={walkieAuto}
+        onToggleAutoplay={(v) => {
+          setWalkieAuto(v);
+          storage.setWalkieAutoplay(v).catch(() => {});
+        }}
+        sinceId={chatSinceId}
+      />
+    );
+  } else if (screen === 'game') {
+    content = <GameScreen game={game} loading={catchesLoading} error={catchesError} onRefresh={loadAllCatches} onBack={closeSub} />;
+  } else if (screen === 'map') {
+    content = <MapScreen myPos={anyPos} catches={allCatchList} offlineRanges={offlineRanges} onBack={closeSub} onZarpe={goZarpe} />;
+  } else if (screen === 'admin' && isAdmin) {
+    content = (
+      <AdminScreen
+        offlineRanges={offlineRanges}
+        onBack={() => setScreen('dashboard')}
+        onForbidden={() => {
+          setIsAdmin(false);
+          setScreen('dashboard');
+          Alert.alert('Modo administrador', 'Tu cuenta no tiene permiso de administrador.');
+        }}
+      />
+    );
   } else if (screen === 'ar' && trip) {
     content = <ReturnHomeScreen trip={trip} track={track} myPos={myPos} onBack={() => setScreen('trip')} />;
   } else if (screen === 'zarpe') {
@@ -925,30 +1350,64 @@ export default function App() {
         queued={queued}
         refreshing={refreshing}
         onRefresh={onRefresh}
-        onZarpe={() => {
-          if (!contacts.length) {
-            Alert.alert('Contactos de emergencia', 'Agrega al menos un contacto de emergencia antes de zarpar.');
-            setScreen('contacts');
-            return;
-          }
-          setScreen('zarpe');
-        }}
+        onZarpe={goZarpe}
         onOpenTrip={() => setScreen('trip')}
         onContacts={() => setScreen('contacts')}
         onSettings={() => openSettings('dashboard')}
-        onLogout={onLogout}
+        onExit={exitApp}
         onLogbook={() => openSub('logbook', 'dashboard')}
         onOfflineMaps={() => openSub('offline', 'dashboard')}
         offlineZones={zones.length}
-        onlineText={onlineBadgeText(online)}
+        game={game}
+        onGame={() => {
+          loadAllCatches();
+          openSub('game', 'dashboard');
+        }}
+        onChat={() => openChat('dashboard')}
+        chatUnread={chatUnread}
+        onMap={() => (tripRef.current ? setScreen('trip') : openSub('map', 'dashboard'))}
+        onReturnHome={onReturnHomeTile}
+        onSosInfo={showSosInfo}
       />
     );
   }
 
+  const showTopBar = !booting && isConfigured && !!token && screen !== 'ar' && screen !== 'login';
+
   return (
     <View style={styles.root}>
       <StatusBar style="light" />
-      <View style={styles.content}>{content}</View>
+      <TutorialProvider ref={tutorialRef} onStepScreen={onTutorialStep} onFinish={() => storage.setTutorialDone().catch(() => {})} insets={{ top: 0, bottom: 16 }}>
+        {showTopBar ? (
+          <TopBar
+            onMenu={() => setDrawerOpen(true)}
+            menuBadge={chatUnread ? (chatUnread > 99 ? '99+' : String(chatUnread)) : null}
+            conditions={conditions}
+            conditionsLoading={conditionsLoading}
+            onlineText={onlineBadgeText(online)}
+            onConditionsPress={showConditions}
+          />
+        ) : null}
+        <View style={styles.content}>{content}</View>
+        {xpToast ? (
+          <View style={styles.toast} pointerEvents="none">
+            <Text style={styles.toastText}>{xpToast}</Text>
+          </View>
+        ) : null}
+        {showTopBar ? (
+          <Drawer
+            open={drawerOpen}
+            onClose={() => setDrawerOpen(false)}
+            onSelect={onMenuSelect}
+            user={user}
+            trip={trip}
+            isAdmin={isAdmin}
+            unread={chatUnread}
+            current={menuCurrent}
+            levelText={`🏅 Nivel ${game.level} · ${game.rank}`}
+          />
+        ) : null}
+      </TutorialProvider>
       <AlarmModal
         visible={alarmVisible}
         mode={mode}
@@ -1015,6 +1474,10 @@ export default function App() {
         onCancel={() => setCatchFormOpen(false)}
         onSave={saveCatch}
       />
+      <Celebration
+        data={celebration && !alarmVisible && !emergency && !capsizeDetection && !sosModalVisible && !catchFormOpen ? celebration : null}
+        onClose={() => setCelebration(null)}
+      />
       <EmergencyModal
         alert={emergency}
         onShowMap={onEmergencyMap}
@@ -1038,4 +1501,17 @@ const styles = StyleSheet.create({
   content: { flex: 1, backgroundColor: colors.bg },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.navy },
   bootText: { color: colors.white, fontSize: 26, fontWeight: '900', marginTop: 14 },
+  toast: {
+    position: 'absolute',
+    alignSelf: 'center',
+    bottom: 110,
+    backgroundColor: colors.navy,
+    borderRadius: 999,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderWidth: 2,
+    borderColor: colors.orange,
+    elevation: 10,
+  },
+  toastText: { color: colors.white, fontSize: 18, fontWeight: '900' },
 });
