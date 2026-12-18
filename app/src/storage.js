@@ -15,9 +15,13 @@ const K = {
   capsizeEnabled: 'ks.capsizeEnabled',
   capsizeSensitivity: 'ks.capsizeSensitivity',
   tileZones: 'ks.tileZones', // zonas de mapa descargadas
+  // v4
+  mapPrefs: 'ks.mapPrefs', // { base: 'calles'|'satelite'|'topo', overlay: 'nautico'|null }
+  waNoteShown: 'ks.waBusinessNoteShown', // ya se mostró la nota sobre WhatsApp Business
 };
 
-const MAX_QUEUE = 5000;
+// v4: con un punto cada 5 s, 10 000 puntos son ~14 h sin señal.
+const MAX_QUEUE = 10000;
 
 async function getJSON(key, fallback) {
   try {
@@ -125,7 +129,17 @@ export async function setCapsizeSettings({ enabled, sensitivity }) {
 export const getTileZones = () => getJSON(K.tileZones, []);
 export const setTileZones = (zones) => setJSON(K.tileZones, zones && zones.length ? zones : null);
 
+// ---- v4: capa del mapa elegida y nota de WhatsApp Business ----
+export const getMapPrefs = () => getJSON(K.mapPrefs, null);
+export const setMapPrefs = (v) => setJSON(K.mapPrefs, v);
+export async function getWaNoteShown() {
+  return (await AsyncStorage.getItem(K.waNoteShown)) === '1';
+}
+export async function setWaNoteShown() {
+  await AsyncStorage.setItem(K.waNoteShown, '1');
+}
+
 export async function clearSession() {
-  // Las zonas de mapa y los ajustes de vuelco se conservan (son del teléfono, no de la cuenta).
+  // Las zonas de mapa, la capa elegida y los ajustes de vuelco se conservan (son del teléfono, no de la cuenta).
   await AsyncStorage.multiRemove([K.serverUrl, K.token, K.user, K.trip, K.queue, K.alarmIds, K.sosPending, K.catchQueue]);
 }

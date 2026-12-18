@@ -278,6 +278,8 @@ export const api = {
   async settings() {
     return run(supabase.from('settings').select('*').limit(1).maybeSingle());
   },
+  // v4: "latido" de la app abierta → { online: usuarios vistos en los últimos 3 min, atSea: zarpes activos, at }
+  heartbeat: () => rpc('kayak_heartbeat'),
 };
 
 // ---------- Tiempo real: cambios de MI zarpe y MIS avisos (reemplaza Socket.io) ----------

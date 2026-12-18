@@ -29,6 +29,7 @@ export default function DashboardScreen({
   onLogbook,
   onOfflineMaps,
   offlineZones,
+  onlineText,
 }) {
   const st = statusInfo(trip ? trip.status : 'none');
   const firstName = ((user && user.name) || '').split(' ')[0];
@@ -46,6 +47,11 @@ export default function DashboardScreen({
           {firstName ? `, ${firstName}` : ''}
         </Text>
         <ConnectionBadge connected={connected} queued={queued} />
+        {onlineText ? (
+          <View style={styles.online}>
+            <Text style={styles.onlineText}>{onlineText}</Text>
+          </View>
+        ) : null}
       </View>
 
       <Card>
@@ -109,5 +115,7 @@ const styles = StyleSheet.create({
   danger: { color: colors.red, fontWeight: '800' },
   contact: { fontSize: sizes.font, color: colors.text, fontWeight: '600', marginVertical: 3 },
   row: { flexDirection: 'row', justifyContent: 'space-between' },
+  online: { alignSelf: 'flex-start', backgroundColor: colors.navy, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, marginTop: 8 },
+  onlineText: { color: colors.white, fontSize: 15, fontWeight: '800' },
   half: { flex: 1, marginHorizontal: 4 },
 });

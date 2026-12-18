@@ -247,7 +247,7 @@ function buildWhatsAppMessage({ name, utm, lat, lon, positionTime, departedAt, e
   return lines.join('\n');
 }
 
-// Mensaje de WhatsApp de respaldo cuando el SOS no se pudo enviar al servidor.
+// Mensaje de WhatsApp del SOS (se abre WhatsApp con este texto listo; el usuario sólo presiona Enviar).
 function buildSosWhatsAppMessage({ name, utm, lat, lon, kind, reportUrl, now = new Date() }) {
   const lines = [];
   const n = name || 'Kayakista';
@@ -256,6 +256,7 @@ function buildSosWhatsAppMessage({ name, utm, lat, lon, kind, reportUrl, now = n
   if (utm) lines.push(`Posición UTM: ${utm}`);
   if (typeof lat === 'number' && typeof lon === 'number') {
     lines.push(`Lat/Lon: ${formatLatLon(lat, lon)}`);
+    lines.push(`Google Maps: https://maps.google.com/?q=${lat.toFixed(6)},${lon.toFixed(6)}`);
     lines.push(`Mapa: https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lon.toFixed(6)}#map=15/${lat.toFixed(6)}/${lon.toFixed(6)}`);
   }
   if (reportUrl) lines.push(`Ruta completa e informe: ${reportUrl}`);
@@ -412,8 +413,94 @@ function planTileDownload({ lat, lon, radiusKm, minZ = 10, maxZ = 15, cap = TILE
   };
 }
 
-function tileUrl(template, z, x, y) {
-  return String(template).replace('{s}', 'a').replace('{z}', z).replace('{x}', x).replace('{y}', y).replace('{r}', '');
+function tileUrl(template, z, x, y, sub = 'a') {
+  return String(template).replace('{s}', sub).replace('{z}', z).replace('{x}', x).replace('{y}', y).replace('{r}', '');
+}
+
+// ---------- Capas del mapa (v4) ----------
+// Plantillas con nombres {z}/{x}/{y}: Esri usa el orden {z}/{y}/{x} (fila antes que columna).
+const MAP_LAYERS = [
+  {
+    id: 'calles',
+    label: 'Calles',
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: '© OpenStreetMap',
+    subdomains: '',
+    maxNativeZoom: 19,
+  },
+  {
+    id: 'satelite',
+    label: 'Satélite',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Imágenes © Esri, Maxar, Earthstar Geographics',
+    subdomains: '',
+    maxNativeZoom: 19,
+  },
+  {
+    id: 'topo',
+    label: 'Topográfico',
+    url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+    attribution: '© OpenTopoMap (CC-BY-SA)',
+    subdomains: 'abc',
+    maxNativeZoom: 17,
+  },
+];
+const MAP_OVERLAYS = [
+  {
+    id: 'nautico',
+    label: 'Cartas náuticas',
+    url: 'https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png',
+    attribution: 'Marcas náuticas © OpenSeaMap',
+    subdomains: '',
+    maxNativeZoom: 18,
+  },
+];
+const DEFAULT_LAYER = 'calles';
+
+function layerById(id) {
+  return MAP_LAYERS.find((l) => l.id === id) || MAP_LAYERS[0];
+}
+
+function isLayerId(id) {
+  return MAP_LAYERS.some((l) => l.id === id);
+}
+
+// URL de una tesela de una capa. `callesUrl` permite reemplazar la plantilla de "Calles" (app.json → extra.tileUrl).
+function layerTileUrl(layerId, z, x, y, { callesUrl } = {}) {
+  const layer = MAP_OVERLAYS.find((l) => l.id === layerId) || layerById(layerId);
+  const template = layer.id === 'calles' && callesUrl ? callesUrl : layer.url;
+  const subs = layer.subdomains || 'abc';
+  const sub = subs[Math.abs(x + y) % subs.length];
+  return tileUrl(template, z, x, y, sub);
+}
+
+// Carpeta (relativa a tiles/) donde se guardan las teselas de una zona descargada.
+// Zonas antiguas (sin capa) quedaron en tiles/{z}/{x}/{y}.png y se tratan como "calles".
+function zoneLayer(zone) {
+  return zone && isLayerId(zone.layer) ? zone.layer : DEFAULT_LAYER;
+}
+function zoneTileDir(zone) {
+  return zone && isLayerId(zone.layer) ? `${zone.layer}/` : '';
+}
+function localTilePath(tileDir, dir, z, x, y) {
+  return `${tileDir}${dir || ''}${z}/${x}/${y}.png`;
+}
+
+// Rangos de teselas locales de todas las zonas, cada uno con su capa y carpeta.
+function rangesOfZonesByLayer(zones) {
+  const out = [];
+  (zones || []).forEach((zn) => {
+    const layer = zoneLayer(zn);
+    const dir = zoneTileDir(zn);
+    (zn.ranges || []).forEach((r) => out.push({ ...r, layer, dir }));
+  });
+  return out;
+}
+
+// Preferencias guardadas del mapa -> { base, overlay } válidas.
+function normalizeMapPrefs(p) {
+  const v = p && typeof p === 'object' ? p : {};
+  return { base: isLayerId(v.base) ? v.base : DEFAULT_LAYER, overlay: v.overlay === 'nautico' ? 'nautico' : null };
 }
 
 function formatBytes(b) {
@@ -457,6 +544,111 @@ function speciesTotals(catches) {
     if (typeof c.sizeCm === 'number' && c.sizeCm > e.maxSizeCm) e.maxSizeCm = c.sizeCm;
   }
   return [...map.values()].sort((a, b) => b.count - a.count || a.species.localeCompare(b.species));
+}
+
+// ---------- Capturas en el mapa por especie (v4) ----------
+const SPECIES_STYLE = {
+  corvina: { color: '#C0392B', short: 'CO', emoji: '🐟' },
+  lenguado: { color: '#8E5A2B', short: 'LE', emoji: '🐠' },
+  cabinza: { color: '#1F7A8C', short: 'CA', emoji: '🐟' },
+  rollizo: { color: '#6C3483', short: 'RO', emoji: '🐟' },
+  jurel: { color: '#1D4E89', short: 'JU', emoji: '🐟' },
+  pejerrey: { color: '#17A589', short: 'PE', emoji: '🐟' },
+  sierra: { color: '#566573', short: 'SI', emoji: '🐡' },
+  vieja: { color: '#D35400', short: 'VI', emoji: '🐠' },
+  congrio: { color: '#B7950B', short: 'CG', emoji: '🐍' },
+  otra: { color: '#7F8C8D', short: '?', emoji: '🎣' },
+};
+const SPECIES_KEYS = ['corvina', 'lenguado', 'cabinza', 'rollizo', 'jurel', 'pejerrey', 'sierra', 'vieja', 'congrio', 'otra'];
+
+function speciesKey(name) {
+  const k = String(name || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return SPECIES_STYLE[k] && k !== 'otra' ? k : 'otra';
+}
+
+function speciesStyle(name) {
+  const key = speciesKey(name);
+  const st = SPECIES_STYLE[key];
+  const label = key === 'otra' ? (String(name || '').trim() && String(name).trim().toLowerCase() !== 'otra' ? String(name).trim() : 'Otra') : key[0].toUpperCase() + key.slice(1);
+  return { key, label, color: st.color, short: st.short, emoji: st.emoji };
+}
+
+// Leyenda del mapa: especies presentes (en el orden de la paleta) con su cantidad. "Otra" agrupa el resto.
+function speciesLegend(catches) {
+  const counts = new Map();
+  for (const c of catches || []) {
+    if (!c || typeof c.lat !== 'number') continue;
+    const k = speciesKey(c.species);
+    counts.set(k, (counts.get(k) || 0) + 1);
+  }
+  return SPECIES_KEYS.filter((k) => counts.has(k)).map((k) => ({
+    key: k,
+    label: k === 'otra' ? 'Otra' : k[0].toUpperCase() + k.slice(1),
+    color: SPECIES_STYLE[k].color,
+    short: SPECIES_STYLE[k].short,
+    emoji: SPECIES_STYLE[k].emoji,
+    count: counts.get(k),
+  }));
+}
+
+// Filtro de capturas por especie (null/'' = todas).
+function filterCatchesBySpecies(catches, key) {
+  if (!key) return catches || [];
+  return (catches || []).filter((c) => speciesKey(c && c.species) === key);
+}
+
+// ---------- Usuarios en línea (v4) ----------
+function parseHeartbeat(r, prev) {
+  const p = prev || null;
+  const v = Array.isArray(r) ? r[0] : r;
+  if (!v || typeof v !== 'object') return p;
+  const n = (x) => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? Math.round(x) : typeof x === 'string' && /^\d+$/.test(x) ? Number(x) : null);
+  const online = n(v.online);
+  const atSea = n(v.atSea != null ? v.atSea : v.at_sea);
+  if (online === null && atSea === null) return p;
+  return { online: online === null ? (p ? p.online : 0) : online, atSea: atSea === null ? (p ? p.atSea : 0) : atSea, at: v.at || null };
+}
+
+function onlineBadgeText(h) {
+  if (!h) return null;
+  return `🟢 ${h.online} en línea · ${h.atSea} en el mar`;
+}
+
+// ---------- Ruta del zarpe (v4) ----------
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371008.8;
+  const toR = (d) => (d * Math.PI) / 180;
+  const dLat = toR(lat2 - lat1);
+  const dLon = toR(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toR(lat1)) * Math.cos(toR(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+// Distancia total de una ruta [{lat, lon}] en metros.
+function trackDistanceM(track) {
+  let d = 0;
+  const pts = (track || []).filter((p) => p && typeof p.lat === 'number' && typeof p.lon === 'number');
+  for (let i = 1; i < pts.length; i++) d += haversine(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon);
+  return d;
+}
+
+// Resumen de una ruta para el visor: { points, distanceM, durationMs, start, end }
+function routeSummary(trip, track) {
+  const pts = (track || []).filter((p) => p && typeof p.lat === 'number' && typeof p.lon === 'number');
+  const t0 = trip && trip.departedAt ? Date.parse(trip.departedAt) : pts.length && pts[0].t ? Date.parse(pts[0].t) : NaN;
+  const endIso = (trip && trip.arrivedAt) || (pts.length && pts[pts.length - 1].t) || null;
+  const t1 = endIso ? Date.parse(endIso) : NaN;
+  return {
+    points: pts.length,
+    distanceM: trackDistanceM(pts),
+    durationMs: Number.isFinite(t0) && Number.isFinite(t1) && t1 >= t0 ? t1 - t0 : null,
+    start: pts[0] || (trip && trip.startPosition) || null,
+    end: pts.length ? pts[pts.length - 1] : (trip && trip.lastPosition) || null,
+  };
 }
 
 function chunk(arr, size) {
@@ -546,6 +738,29 @@ module.exports = {
   planTileDownload,
   tileUrl,
   formatBytes,
+  // v4
+  MAP_LAYERS,
+  MAP_OVERLAYS,
+  DEFAULT_LAYER,
+  layerById,
+  isLayerId,
+  layerTileUrl,
+  zoneLayer,
+  zoneTileDir,
+  localTilePath,
+  rangesOfZonesByLayer,
+  normalizeMapPrefs,
+  SPECIES_STYLE,
+  SPECIES_KEYS,
+  speciesKey,
+  speciesStyle,
+  speciesLegend,
+  filterCatchesBySpecies,
+  parseHeartbeat,
+  onlineBadgeText,
+  haversine,
+  trackDistanceM,
+  routeSummary,
   SPECIES,
   parseCatchForm,
   speciesTotals,

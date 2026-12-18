@@ -1,17 +1,19 @@
 // Mapa sin conexión: descarga de teselas por zona y su registro.
-// Las teselas se guardan como {documentDirectory}/tiles/{z}/{x}/{y}.png y el mapa (WebView) las lee
-// desde el archivo local cuando existen.
+// v4: cada zona guarda su capa (calles / satelite / topo) y sus teselas van en
+// {documentDirectory}/tiles/<capa>/{z}/{x}/{y}.png. Las zonas antiguas (sin capa) quedaron en
+// tiles/{z}/{x}/{y}.png y se siguen usando como capa "calles". El mapa (WebView) lee el archivo local cuando existe.
 //
 // OJO: los servidores públicos de OpenStreetMap NO permiten descargas masivas para una app publicada.
 // Esto es sólo para pruebas; la versión final necesita un proveedor de teselas que permita uso sin conexión.
 import * as FS from 'expo-file-system/legacy';
 import Constants from 'expo-constants';
 import { getTileZones, setTileZones } from './storage';
-import { listTiles, tileInRanges, tileUrl } from './logic';
+import { DEFAULT_LAYER, isLayerId, layerTileUrl, listTiles, localTilePath, rangesOfZonesByLayer, tileInRanges, zoneLayer, zoneTileDir } from './logic';
 
 export const USER_AGENT = 'KayakSeguro/1.0 (prototipo)';
 export const DEFAULT_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 export const DEFAULT_TILE_ATTRIBUTION = '© OpenStreetMap';
+export { zoneLayer };
 const MAX_CONCURRENT = 2;
 
 export const DOC_DIR = FS.documentDirectory || null;
@@ -25,23 +27,25 @@ export function tileConfig() {
   };
 }
 
-const tilePath = (z, x, y) => `${TILE_DIR}${z}/${x}/${y}.png`;
+const tilePath = (dir, z, x, y) => localTilePath(TILE_DIR, dir, z, x, y);
 
 export async function listZones() {
   return getTileZones();
 }
 
-// Rangos de todas las zonas guardadas (para que el mapa sepa qué teselas buscar en el teléfono).
+// Rangos de todas las zonas guardadas, cada uno con { layer, dir } (para que el mapa sepa qué teselas
+// buscar en el teléfono y en qué carpeta).
 export function rangesOfZones(zones) {
-  const out = [];
-  (zones || []).forEach((zn) => (zn.ranges || []).forEach((r) => out.push(r)));
-  return out;
+  return rangesOfZonesByLayer(zones);
 }
 
 // Descarga secuencial con máx. 2 pedidos simultáneos. Devuelve { promise, cancel }.
 // onProgress({ done, total, saved, skipped, failed, bytes })
-export function downloadZone(plan, { onProgress } = {}) {
+// layer: 'calles' | 'satelite' | 'topo' (por defecto calles).
+export function downloadZone(plan, { onProgress, layer = DEFAULT_LAYER } = {}) {
   let cancelled = false;
+  const layerId = isLayerId(layer) ? layer : DEFAULT_LAYER;
+  const dir = `${layerId}/`;
   const promise = (async () => {
     if (!TILE_DIR) throw new Error('Este dispositivo no tiene carpeta de documentos disponible.');
     const { url } = tileConfig();
@@ -60,17 +64,18 @@ export function downloadZone(plan, { onProgress } = {}) {
     }
 
     async function one(t) {
-      const dest = tilePath(t.z, t.x, t.y);
+      const dest = tilePath(dir, t.z, t.x, t.y);
       const info = await FS.getInfoAsync(dest).catch(() => ({ exists: false }));
       if (info.exists) {
         st.skipped += 1;
         st.bytes += info.size || 0;
         return;
       }
-      await ensureDir(`${TILE_DIR}${t.z}/${t.x}/`);
+      await ensureDir(`${TILE_DIR}${dir}${t.z}/${t.x}/`);
       const tmp = `${dest}.part`;
       try {
-        const r = await FS.downloadAsync(tileUrl(url, t.z, t.x, t.y), tmp, { headers: { 'User-Agent': USER_AGENT } });
+        const src = layerTileUrl(layerId, t.z, t.x, t.y, { callesUrl: url });
+        const r = await FS.downloadAsync(src, tmp, { headers: { 'User-Agent': USER_AGENT } });
         if (r.status === 200) {
           await FS.moveAsync({ from: tmp, to: dest });
           const i2 = await FS.getInfoAsync(dest).catch(() => ({}));
@@ -105,6 +110,7 @@ export function downloadZone(plan, { onProgress } = {}) {
 
     const zone = {
       id: `z${Date.now()}`,
+      layer: layerId,
       lat: plan.lat,
       lon: plan.lon,
       radiusKm: plan.radiusKm,
@@ -132,16 +138,17 @@ export function downloadZone(plan, { onProgress } = {}) {
   };
 }
 
-// Borra una zona. Las teselas que también usa otra zona guardada se conservan.
+// Borra una zona. Las teselas que también usa otra zona guardada (misma capa y carpeta) se conservan.
 export async function deleteZone(id) {
   const zones = await getTileZones();
   const zone = zones.find((z) => z.id === id);
   const rest = zones.filter((z) => z.id !== id);
   if (zone && TILE_DIR) {
-    const others = rangesOfZones(rest);
+    const dir = zoneTileDir(zone);
+    const others = rangesOfZones(rest).filter((r) => r.dir === dir);
     for (const t of listTiles(zone.ranges || [])) {
       if (tileInRanges(others, t.z, t.x, t.y)) continue;
-      await FS.deleteAsync(tilePath(t.z, t.x, t.y), { idempotent: true }).catch(() => {});
+      await FS.deleteAsync(tilePath(dir, t.z, t.x, t.y), { idempotent: true }).catch(() => {});
     }
   }
   await setTileZones(rest);

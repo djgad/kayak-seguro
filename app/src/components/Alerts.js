@@ -1,6 +1,6 @@
 // Alarmas a pantalla completa: la propia ("¿Todo bien en el mar?") y la de un kayakista cercano en emergencia.
 import React, { useEffect } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, Vibration, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, Vibration, View } from 'react-native';
 import { BigButton } from './ui';
 import { colors } from '../theme';
 import { emergencyReasonShort, emergencyReasonText, formatClock, formatCountdown, formatDistance, nearbyEmergencyTitle } from '../logic';
@@ -16,8 +16,11 @@ function useLoopVibration(active, pattern) {
 }
 
 // mode: 'confirm' (¿Todo bien en el mar?) | 'arrival_check' (¿Ya llegaste a tierra?) | 'emergency'
-export function AlarmModal({ visible, mode, trip, now, onConfirm, onConfirmNewEta, onArrive, onSafe, onCall137, onHide, onSnooze, busy }) {
-  useLoopVibration(visible, ALARM_PATTERN);
+// v4: en emergencia hay un botón grande "✕ Cerrar" abajo (sólo oculta la ventana: la emergencia sigue activa),
+// "Detener alarma" si suena la alarma del SOS y el panel de WhatsApp (waPanel).
+export function AlarmModal({ visible, mode, trip, now, onConfirm, onConfirmNewEta, onArrive, onSafe, onCall137, onHide, onSnooze, busy, alarmPlaying, onStopAlarm, waPanel, sosSession }) {
+  // En un SOS la vibración la maneja src/sosAlarm.js (y se apaga con "Detener alarma")
+  useLoopVibration(visible && !alarmPlaying && !(mode === 'emergency' && sosSession), ALARM_PATTERN);
   if (!trip) return null;
   const emergency = mode === 'emergency';
   const arrival = mode === 'arrival_check';
@@ -57,10 +60,12 @@ export function AlarmModal({ visible, mode, trip, now, onConfirm, onConfirmNewEt
           ) : null}
           {emergency ? (
             <>
+              {alarmPlaying ? <BigButton big variant="outline" title="🔇 Detener alarma" subtitle="Sólo apaga el sonido" onPress={onStopAlarm} /> : null}
+              {waPanel || null}
               <BigButton big variant="success" title="Estoy a salvo (falsa alarma)" subtitle="Elegir nueva hora de arribo y avisar" onPress={onSafe} loading={busy} />
               <BigButton big variant="outline" title="Llegué a tierra" onPress={onArrive} disabled={busy} />
               <BigButton variant="secondary" title="Llamar a la Armada (137)" subtitle="Emergencias Marítimas" onPress={onCall137} />
-              <BigButton variant="outline" title="Ver mapa y opciones" subtitle="Ocultar este aviso" onPress={onHide} />
+              <CloseButton onPress={onHide} hint="La emergencia sigue activa" />
             </>
           ) : null}
         </ScrollView>
@@ -69,8 +74,19 @@ export function AlarmModal({ visible, mode, trip, now, onConfirm, onConfirmNewEt
   );
 }
 
+// Botón grande para cerrar una ventana a pantalla completa (siempre abajo).
+export function CloseButton({ onPress, hint = 'Ocultar esta ventana' }) {
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.close, pressed && { opacity: 0.8 }]} accessibilityRole="button" accessibilityLabel={`Cerrar. ${hint}`}>
+      <Text style={styles.closeText}>✕ Cerrar</Text>
+      <Text style={styles.closeSub}>{hint}</Text>
+    </Pressable>
+  );
+}
+
 // Aviso de un kayakista cercano en emergencia. Si llega `emergency:resolved`, alert.resolved se marca y se pone verde.
-export function EmergencyModal({ alert, onShowMap, onShowReport, onDismiss }) {
+// onHide: ✕ Cerrar (se puede volver a abrir desde el aviso rojo de la pantalla del zarpe).
+export function EmergencyModal({ alert, onShowMap, onShowReport, onDismiss, onHide }) {
   const resolved = !!(alert && alert.resolved);
   useLoopVibration(!!alert && !resolved, [0, 1000, 400, 1000, 400]);
   if (!alert) return null;
@@ -86,7 +102,7 @@ export function EmergencyModal({ alert, onShowMap, onShowReport, onDismiss }) {
               ✅ {alert.userName || 'El kayakista'} {r.reason === 'safe' ? 'está a salvo (falsa alarma)' : 'llegó bien a tierra'}
             </Text>
             {r.arrivedAt ? <Text style={[styles.text, styles.light]}>Llegó a las {formatClock(r.arrivedAt)}.</Text> : null}
-            <BigButton big variant="outline" title="Cerrar aviso" onPress={onDismiss} />
+            <CloseButton onPress={onDismiss} hint="Cerrar aviso" />
           </ScrollView>
         </View>
       </Modal>
@@ -113,8 +129,8 @@ export function EmergencyModal({ alert, onShowMap, onShowReport, onDismiss }) {
           </View>
           <BigButton big variant="primary" title="Ver en el mapa" onPress={onShowMap} />
           {alert.reportUrl ? <BigButton variant="secondary" title="Ver informe" onPress={onShowReport} /> : null}
-          <BigButton variant="outline" title="Cerrar aviso" onPress={onDismiss} />
           <Text style={[styles.small, styles.light]}>Si puedes ayudar sin ponerte en riesgo, acércate. Emergencias marítimas: 137.</Text>
+          <CloseButton onPress={onHide || onDismiss} hint="Podrás volver a abrir este aviso" />
         </ScrollView>
       </View>
     </Modal>
@@ -147,6 +163,19 @@ const styles = StyleSheet.create({
   boxValue: { fontSize: 20, fontWeight: '900', color: colors.navy, marginTop: 4 },
   boxSmall: { fontSize: 15, color: colors.textSoft, marginTop: 4 },
   boxDistance: { fontSize: 22, fontWeight: '900', color: colors.red, marginTop: 8 },
+  close: {
+    minHeight: 76,
+    borderRadius: 16,
+    borderWidth: 3,
+    borderColor: colors.white,
+    backgroundColor: 'rgba(0,0,0,0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 18,
+    paddingVertical: 8,
+  },
+  closeText: { color: colors.white, fontSize: 28, fontWeight: '900' },
+  closeSub: { color: colors.white, fontSize: 15, fontWeight: '700' },
   conn: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, alignSelf: 'flex-start' },
   dot: { width: 12, height: 12, borderRadius: 6, marginRight: 8 },
   connText: { fontSize: 15, fontWeight: '800' },

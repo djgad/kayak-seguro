@@ -28,12 +28,15 @@ import {
   validateEta,
   whatsappUrl,
   buildWhatsAppMessage,
+  onlineBadgeText,
+  parseHeartbeat,
 } from './src/logic';
 import { colors } from './src/theme';
 import { addSosListener, cancelPendingSos, resumeSos, retrySosNow, sendSos, setSosSentHandler } from './src/sos';
 import { addCatch, addCatchQueueListener, flushCatches, queuedToCatch } from './src/catches';
 import { startCapsizeMonitor } from './src/capsize';
 import { listZones, rangesOfZones } from './src/tiles';
+import { addSosAlarmListener, startSosAlarm, stopSosAlarm } from './src/sosAlarm';
 
 import LoginScreen from './src/screens/LoginScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
@@ -44,6 +47,8 @@ import ZarpeScreen from './src/screens/ZarpeScreen';
 import TripScreen from './src/screens/TripScreen';
 import OfflineMapsScreen from './src/screens/OfflineMapsScreen';
 import LogbookScreen from './src/screens/LogbookScreen';
+import ReturnHomeScreen from './src/screens/ReturnHomeScreen';
+import SosWhatsAppPanel from './src/components/SosWhatsAppPanel';
 import { AlarmModal, EmergencyModal } from './src/components/Alerts';
 import CapsizePrompt from './src/components/CapsizePrompt';
 import SosPendingModal from './src/components/SosPendingModal';
@@ -52,6 +57,8 @@ import CatchForm from './src/components/CatchForm';
 const OPEN_STATUSES = ['active', 'alarm', 'returning', 'emergency'];
 const NEARBY_POLL_MS = 10000;
 const TRIP_POLL_MS = 15000;
+const HEARTBEAT_MS = 60000;
+const NO_SOS_WA = { active: false, kind: null, opened: [] };
 
 const callArmada = () => Linking.openURL('tel:137').catch(() => Alert.alert('Llamar', 'No se pudo abrir el teléfono. Marca 137 (Emergencias Marítimas).'));
 
@@ -104,6 +111,12 @@ export default function App() {
   const [emergencyHidden, setEmergencyHidden] = useState(null);
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
   const [subReturn, setSubReturn] = useState('dashboard');
+  // v4
+  const [online, setOnline] = useState(null); // { online, atSea, at } de kayak_heartbeat()
+  const [alarmPlaying, setAlarmPlaying] = useState(false);
+  const [sosWa, setSosWa] = useState(NO_SOS_WA); // WhatsApp abierto en este SOS (para "Enviar también a …")
+  const [waNote, setWaNote] = useState(false); // nota de WhatsApp Business (se muestra una sola vez)
+  const [nearbyHidden, setNearbyHidden] = useState(null); // aviso de kayakista cercano cerrado con ✕
 
   // Refs para los manejadores de tiempo real / GPS (evitan cierres con estado viejo)
   const tripRef = useRef(null);
@@ -130,6 +143,8 @@ export default function App() {
     setTripCatches([]);
     setCapsizeDetection(null);
     setEmergencyHidden(null);
+    stopSosAlarm();
+    setSosWa(NO_SOS_WA);
   }, []);
 
   const applyTrip = useCallback(
@@ -229,6 +244,7 @@ export default function App() {
       disconnectRealtime();
       if (remote) await auth.signOut();
       await cancelPendingSos();
+      stopSosAlarm();
       await storage.clearSession();
       setTokenState(null);
       setUserState(null);
@@ -295,6 +311,7 @@ export default function App() {
     const offConn = onConnectionStatus(setConnected);
     const offSos = addSosListener(setSosPendingState);
     const offCatchQ = addCatchQueueListener(setCatchQueue);
+    const offAlarm = addSosAlarmListener(setAlarmPlaying);
     storage.peekQueue().then((q) => setQueued(q.length));
     const appSub = AppState.addEventListener('change', (st) => setAppActive(st === 'active'));
     return () => {
@@ -303,6 +320,7 @@ export default function App() {
       offConn();
       offSos();
       offCatchQ();
+      offAlarm();
       appSub.remove();
     };
   }, []);
@@ -369,6 +387,7 @@ export default function App() {
       const who = p.userName || 'El kayakista';
       const text = p.reason === 'safe' ? `${who} está a salvo (falsa alarma)` : `${who} llegó bien a tierra`;
       const cur = emergencyRef.current;
+      setNearbyHidden((h) => (h && sameEmergency(h, p) ? null : h));
       if (cur && sameEmergency(cur, p)) setEmergency({ ...cur, resolved: p });
       else if (sameEmergency(lastNearbyRef.current, p)) Alert.alert('Emergencia resuelta', `✅ ${text}.`);
       if (AppState.currentState !== 'active') notifyNow(`✅ ${text}`, 'La emergencia cercana se resolvió.', { kind: 'resolved' });
@@ -381,6 +400,7 @@ export default function App() {
         mine && typeof pos.lat === 'number' ? haversineMeters(mine.lat, mine.lon, pos.lat, pos.lon) : undefined;
       const alert = { ...payload, lastPosition: { ...pos, utmText: utmTextOf(pos) }, distanceM, receivedAt: Date.now() };
       lastNearbyRef.current = alert;
+      setNearbyHidden((h) => (h && sameEmergency(h, alert) ? null : h));
       setEmergency(alert);
       if (AppState.currentState !== 'active') {
         notifyNow(
@@ -411,6 +431,23 @@ export default function App() {
     const iv = setInterval(loadNearby, NEARBY_POLL_MS);
     return () => clearInterval(iv);
   }, [onTripScreen, appActive, loadNearby]);
+
+  // v4: usuarios en línea — kayak_heartbeat() al abrir y cada 60 s con la app en primer plano (errores: se mantiene el último valor)
+  useEffect(() => {
+    if (!token || !appActive) return undefined;
+    let alive = true;
+    const beat = () =>
+      api
+        .heartbeat()
+        .then((r) => alive && setOnline((prev) => parseHeartbeat(r, prev)))
+        .catch(() => {});
+    beat();
+    const iv = setInterval(beat, HEARTBEAT_MS);
+    return () => {
+      alive = false;
+      clearInterval(iv);
+    };
+  }, [token, appActive]);
 
   // Reintento periódico de la cola y sincronización al volver a primer plano
   useEffect(() => {
@@ -466,6 +503,10 @@ export default function App() {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (screen === 'settings') {
         setScreen(settingsReturn);
+        return true;
+      }
+      if (screen === 'ar') {
+        setScreen(tripRef.current ? 'trip' : 'dashboard');
         return true;
       }
       if (screen === 'offline' || screen === 'logbook') {
@@ -635,31 +676,49 @@ export default function App() {
   // ---------- v2: SOS, falsa alarma, capturas ----------
   const currentPoint = async () => myPosRef.current || (await getLastKnownPoint()) || (tripRef.current && tripRef.current.lastPosition) || null;
 
-  const whatsappSos = async (contact) => {
+  // Abre WhatsApp con el mensaje SOS listo para `contact` (el usuario sólo presiona Enviar).
+  // La app nunca envía el mensaje sola; el envío automático necesita WhatsApp Business (pendiente).
+  const whatsappSos = async (contact, kindArg, pointArg) => {
     const t = tripRef.current;
     const c = contact || contacts[0];
     if (!c) {
       Alert.alert('Sin contactos', 'No tienes contactos de emergencia guardados. Llama al 137.');
       return;
     }
-    const p = await currentPoint();
-    const pend = sosPending || {};
+    const p = pointArg || (await currentPoint());
+    const kind = kindArg || sosWa.kind || (sosPending && sosPending.kind) || (t && t.emergencyReason === 'vuelco' ? 'vuelco' : 'manual');
     const text = buildSosWhatsAppMessage({
       name: user && user.name,
       utm: utmTextOf(p),
       lat: p && p.lat,
       lon: p && p.lon,
-      kind: pend.kind,
+      kind,
       reportUrl: t && t.reportUrl,
     });
-    Linking.openURL(whatsappUrl(c.phone, text)).catch(() => Alert.alert('WhatsApp', 'No se pudo abrir WhatsApp.'));
+    setSosWa((prev) => ({ active: true, kind, opened: prev.opened.includes(c.phone) ? prev.opened : [...prev.opened, c.phone] }));
+    Linking.openURL(whatsappUrl(c.phone, text)).catch(() => Alert.alert('WhatsApp', 'No se pudo abrir WhatsApp. ¿Está instalado en este teléfono? Llama al 137.'));
   };
 
   const doSos = async (kind = 'manual') => {
     const t = tripRef.current;
     if (!t) return;
+    // v4: alarma sonora en bucle + vibración desde el primer instante
+    startSosAlarm();
+    setSosWa({ active: true, kind, opened: [] });
+    storage
+      .getWaNoteShown()
+      .then((shown) => {
+        if (!shown) {
+          setWaNote(true);
+          storage.setWaNoteShown().catch(() => {});
+        }
+      })
+      .catch(() => {});
     const p = await currentPoint();
-    const r = await sendSos({ tripId: t.id, lat: p && p.lat, lon: p && p.lon, kind });
+    const sending = sendSos({ tripId: t.id, lat: p && p.lat, lon: p && p.lon, kind });
+    // v4: abrir WhatsApp con el SOS listo para el primer contacto (el usuario presiona Enviar)
+    if (contacts[0]) whatsappSos(contacts[0], kind, p);
+    const r = await sending;
     if (r.ok && r.trip) {
       setEmergencyHidden(null);
       await applyTrip(r.trip);
@@ -669,7 +728,7 @@ export default function App() {
       Alert.alert('No se pudo enviar el SOS', `${r.error.message}\nLlama al 137 o avisa por WhatsApp.`, [
         { text: 'Llamar 137', onPress: callArmada },
         { text: 'WhatsApp', onPress: () => whatsappSos() },
-        { text: 'Cerrar', style: 'cancel' },
+        { text: 'Cerrar', style: 'cancel', onPress: stopSosAlarm },
       ]);
     }
   };
@@ -689,6 +748,8 @@ export default function App() {
     try {
       const r = await api.safe(t.id, eta.toISOString());
       setEmergencyHidden(null);
+      stopSosAlarm();
+      setSosWa(NO_SOS_WA);
       await applyTrip(r.trip);
       Alert.alert('Avisado', `Se avisó a tus contactos y a los kayakistas cercanos que estás a salvo. Nueva hora estimada de arribo: ${formatClock(eta)}.`);
     } catch (e) {
@@ -781,6 +842,10 @@ export default function App() {
     (mode === 'emergency' ? emergencyHidden !== emergencyKey : now.getTime() >= snoozeUntil);
   const sosModalVisible = !!sosPending && showSosPending && !!trip && trip.status !== 'emergency' && !capsizeDetection;
 
+  const waPanel = (dark = true) => (
+    <SosWhatsAppPanel contacts={contacts} wa={sosWa} onSend={(c) => whatsappSos(c)} showBusinessNote={waNote} dark={dark} />
+  );
+
   let content;
   if (booting) {
     content = (
@@ -800,7 +865,9 @@ export default function App() {
   } else if (screen === 'offline') {
     content = <OfflineMapsScreen myPos={myPos} zones={zones} onZonesChanged={reloadZones} onBack={closeSub} />;
   } else if (screen === 'logbook') {
-    content = <LogbookScreen onBack={closeSub} />;
+    content = <LogbookScreen onBack={closeSub} offlineRanges={offlineRanges} />;
+  } else if (screen === 'ar' && trip) {
+    content = <ReturnHomeScreen trip={trip} track={track} myPos={myPos} onBack={() => setScreen('trip')} />;
   } else if (screen === 'zarpe') {
     content = <ZarpeScreen contacts={contacts} onBack={() => setScreen('dashboard')} onStarted={onTripStarted} />;
   } else if (screen === 'trip' && trip) {
@@ -834,6 +901,18 @@ export default function App() {
         onCapsizeChange={onCapsizeChange}
         onAddCatch={() => setCatchFormOpen(true)}
         onOfflineMaps={() => openSub('offline', 'trip')}
+        onlineText={onlineBadgeText(online)}
+        onReturnHome={() => setScreen('ar')}
+        emergencyHidden={emergencyHidden === emergencyKey}
+        nearbyHidden={nearbyHidden}
+        onShowNearby={() => {
+          setEmergency(nearbyHidden);
+          setNearbyHidden(null);
+        }}
+        onDropNearby={() => setNearbyHidden(null)}
+        alarmPlaying={alarmPlaying}
+        onStopAlarm={stopSosAlarm}
+        waPanel={sosWa.active ? waPanel(false) : null}
       />
     );
   } else {
@@ -861,6 +940,7 @@ export default function App() {
         onLogbook={() => openSub('logbook', 'dashboard')}
         onOfflineMaps={() => openSub('offline', 'dashboard')}
         offlineZones={zones.length}
+        onlineText={onlineBadgeText(online)}
       />
     );
   }
@@ -881,16 +961,23 @@ export default function App() {
         onSafe={doSafe}
         onCall137={callArmada}
         onHide={() => {
+          // ✕ Cerrar: sólo oculta la ventana (la emergencia sigue activa) y apaga la alarma
+          stopSosAlarm();
           setEmergencyHidden(emergencyKey);
-          setScreen('trip');
+          if (screen !== 'ar') setScreen('trip');
         }}
         onSnooze={() => setSnoozeUntil(Date.now() + 5 * 60000)}
+        alarmPlaying={alarmPlaying}
+        onStopAlarm={stopSosAlarm}
+        waPanel={sosWa.active ? waPanel(true) : null}
+        sosSession={sosWa.active}
       />
       <SosPendingModal
         visible={sosModalVisible}
         pending={sosPending}
-        contacts={contacts}
-        onWhatsApp={whatsappSos}
+        alarmPlaying={alarmPlaying}
+        onStopAlarm={stopSosAlarm}
+        waPanel={waPanel(true)}
         onCall137={callArmada}
         onRetry={() => retrySosNow().catch(() => {})}
         onCancelSos={() =>
@@ -901,12 +988,17 @@ export default function App() {
               style: 'destructive',
               onPress: () => {
                 cancelPendingSos();
+                stopSosAlarm();
+                setSosWa(NO_SOS_WA);
                 setShowSosPending(false);
               },
             },
           ])
         }
-        onHide={() => setShowSosPending(false)}
+        onHide={() => {
+          stopSosAlarm();
+          setShowSosPending(false);
+        }}
       />
       <CapsizePrompt
         detection={capsizeDetection}
@@ -931,6 +1023,11 @@ export default function App() {
           if (url) Linking.openURL(url).catch(() => Alert.alert('Informe', 'No se pudo abrir el informe.'));
         }}
         onDismiss={() => setEmergency(null)}
+        onHide={() => {
+          const a = emergency;
+          setEmergency(null);
+          if (a && !a.resolved) setNearbyHidden(a);
+        }}
       />
     </View>
   );

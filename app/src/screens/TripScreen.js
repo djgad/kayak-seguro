@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Dimensions, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, Text, View } from 'react-native';
 import { useKeepAwake } from 'expo-keep-awake';
 import KayakMap from '../components/MapView';
-import { Badge, Banner, BigButton, Card } from '../components/ui';
+import { Badge, BigButton, Card } from '../components/ui';
 import { ConnectionBadge } from '../components/Alerts';
 import SosButton from '../components/SosButton';
 import WeatherCard from '../components/WeatherCard';
@@ -11,6 +11,7 @@ import { colors, sizes } from '../theme';
 import { api, supabaseUrl } from '../data';
 import { formatUTM } from '../lib/utm';
 import { SENSITIVITY_LABELS } from '../capsizeLogic';
+import { catchMapData } from '../catchMarkers';
 import {
   buildWhatsAppMessage,
   countdownTarget,
@@ -32,16 +33,6 @@ const TONE = {
   returning: { bg: colors.green, fg: colors.white, label: null },
   arrivalCheck: { bg: colors.orange, fg: colors.navy, label: '¿Ya llegaste? Marca tu llegada' },
 };
-
-function catchMarker(c) {
-  return {
-    lat: c.lat,
-    lon: c.lon,
-    label: `${c.species} ${c.sizeCm} cm`,
-    sub: `${formatClock(c.t)}${c.released ? ' · devuelto' : ''}${c.pending ? ' · pendiente' : ''}`,
-    pending: !!c.pending,
-  };
-}
 
 export default function TripScreen({
   trip,
@@ -73,6 +64,16 @@ export default function TripScreen({
   onCapsizeChange,
   onAddCatch,
   onOfflineMaps,
+  // v4
+  onlineText,
+  onReturnHome,
+  emergencyHidden,
+  nearbyHidden,
+  onShowNearby,
+  onDropNearby,
+  alarmPlaying,
+  onStopAlarm,
+  waPanel,
 }) {
   useKeepAwake();
   const mapRef = useRef(null);
@@ -107,7 +108,7 @@ export default function TripScreen({
   const returning = trip.status === 'returning';
   let toneLabel = tone.label || target.label;
   if (toneKey === 'overdue') toneLabel = emergency ? 'Emergencia activada' : target.kind === 'return' ? 'Pasó tu plazo para marcar llegada' : 'Pasó tu hora estimada de arribo';
-  const catchMarkers = useMemo(() => (catches || []).filter((c) => typeof c.lat === 'number').map(catchMarker), [catches]);
+  const catchMap = useMemo(() => catchMapData(catches), [catches]);
 
   const refreshWeather = async () => {
     setShowWeather(true);
@@ -181,6 +182,31 @@ export default function TripScreen({
         <View style={{ flex: 1 }} />
         <ConnectionBadge connected={connected} queued={queued} />
       </View>
+      {onlineText ? (
+        <View style={styles.onlineRow}>
+          <Text style={styles.onlineText}>{onlineText}</Text>
+        </View>
+      ) : null}
+      {emergency && emergencyHidden ? (
+        <Pressable onPress={onShowEmergency} style={styles.redBar} accessibilityRole="button" accessibilityLabel="Emergencia activa. Abrir el aviso">
+          <Text style={styles.redBarText}>🆘 Emergencia activa — toca para abrir el aviso{alarmPlaying ? ' (alarma sonando)' : ''}</Text>
+        </Pressable>
+      ) : null}
+      {sosPending ? (
+        <Pressable onPress={onShowSosPending} style={styles.redBar} accessibilityRole="button">
+          <Text style={styles.redBarText}>🆘 SOS sin enviar (sin señal): reintentando cada 10 s — toca para abrir</Text>
+        </Pressable>
+      ) : null}
+      {nearbyHidden ? (
+        <View style={[styles.redBar, styles.redBarRow]}>
+          <Pressable onPress={onShowNearby} style={{ flex: 1 }} accessibilityRole="button">
+            <Text style={styles.redBarText}>🚨 {nearbyHidden.userName || 'Un kayakista'} cerca en emergencia — toca para ver</Text>
+          </Pressable>
+          <Pressable onPress={onDropNearby} hitSlop={10} style={styles.redBarX} accessibilityRole="button" accessibilityLabel="Quitar este aviso">
+            <Text style={styles.redBarText}>✕</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       <View style={{ height: mapHeight }}>
         <KayakMap
@@ -190,7 +216,8 @@ export default function TripScreen({
           kayakers={kayakers}
           follow={follow}
           baseUrl={supabaseUrl}
-          catches={catchMarkers}
+          catches={catchMap.markers}
+          catchLegend={catchMap.legend}
           offlineRanges={offlineRanges}
           onUserMoved={() => setFollow(false)}
         />
@@ -214,16 +241,21 @@ export default function TripScreen({
           <Card style={styles.emergencyCard}>
             <Text style={styles.emergencyTitle}>{trip.emergencyReason === 'sos' || trip.emergencyReason === 'vuelco' ? 'SOS enviado' : 'Emergencia activada'}</Text>
             <Text style={styles.emergencyText}>{emergencyReasonText(trip.emergencyReason)} Tus contactos y los kayakistas cercanos fueron avisados.</Text>
+            {alarmPlaying ? <BigButton big variant="danger" title="🔇 Detener alarma" onPress={onStopAlarm} /> : null}
             <BigButton big variant="success" title="Estoy a salvo (falsa alarma)" subtitle="Elegir nueva hora de arribo" onPress={onSafe} loading={busy} />
             <BigButton variant="outline" title="Llamar a la Armada (137)" onPress={onCall137} />
+            {waPanel || null}
             <BigButton variant="outline" title="Ver aviso a pantalla completa" onPress={onShowEmergency} />
           </Card>
         ) : null}
-        {sosPending ? (
-          <Pressable onPress={onShowSosPending}>
-            <Banner tone="danger" text={`SOS sin enviar (sin conexión). Reintentando cada 10 s… Toca para avisar por WhatsApp o llamar al 137.`} />
-          </Pressable>
-        ) : null}
+
+        <BigButton
+          big
+          variant="success"
+          title="🧭 Volver a casa (cámara)"
+          subtitle="Línea verde hacia tu punto de zarpe en la cámara"
+          onPress={onReturnHome}
+        />
 
         <View style={[styles.countdown, { backgroundColor: tone.bg }]}>
           <Text style={[styles.cdLabel, { color: tone.fg }]}>{toneLabel}</Text>
@@ -413,4 +445,10 @@ const styles = StyleSheet.create({
   sensText: { fontSize: 17, fontWeight: '800', color: colors.navy },
   sensTextOn: { color: colors.white },
   sosBar: { padding: 10, backgroundColor: colors.navy },
+  onlineRow: { backgroundColor: colors.navyDark, paddingHorizontal: 14, paddingVertical: 4 },
+  onlineText: { color: colors.white, fontSize: 15, fontWeight: '800' },
+  redBar: { backgroundColor: colors.red, paddingHorizontal: 14, paddingVertical: 10, minHeight: 48, justifyContent: 'center' },
+  redBarRow: { flexDirection: 'row', alignItems: 'center' },
+  redBarX: { minWidth: 44, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
+  redBarText: { color: colors.white, fontSize: 16, fontWeight: '900' },
 });

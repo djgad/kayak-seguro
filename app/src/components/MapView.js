@@ -1,16 +1,20 @@
-// Mapa en vivo: WebView con Leaflet 1.9.4 EMBEBIDO (sin unpkg) + teselas (OpenStreetMap por defecto,
-// configurable en app.json → expo.extra.tileUrl). Sin API keys.
-// Teselas de zonas descargadas: se leen del teléfono ({documentDirectory}/tiles/{z}/{x}/{y}.png).
+// Mapa en vivo: WebView con Leaflet 1.9.4 EMBEBIDO (sin unpkg). Sin API keys.
+// v4: capas "Calles" (OpenStreetMap o app.json → expo.extra.tileUrl), "Satélite" (Esri World Imagery) y
+// "Topográfico" (OpenTopoMap), más la capa opcional "Cartas náuticas" (OpenSeaMap). La elección se recuerda
+// (src/mapPrefs.js) y vale para todos los mapas de la app.
+// Teselas de zonas descargadas: se leen del teléfono ({documentDirectory}/tiles/<capa>/{z}/{x}/{y}.png; las zonas
+// antiguas en tiles/{z}/{x}/{y}.png cuentan como "calles").
 // El lado React Native envía actualizaciones con injectJavaScript; la página avisa con postMessage
 // ('ready', 'userMoved' cuando el usuario arrastra el mapa y 'moved' con el centro actual).
-import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { LEAFLET_CSS, LEAFLET_JS } from './leafletAssets';
 import { DOC_DIR, TILE_DIR, tileConfig } from '../tiles';
+import { MAP_LAYERS, MAP_OVERLAYS, layerById } from '../logic';
+import { currentMapPrefs, subscribeMapPrefs, updateMapPrefs } from '../mapPrefs';
+import { colors } from '../theme';
 
-// HTML del mapa. Leaflet va embebido (./leafletAssets.js, generado por scripts/build-leaflet-inline.js):
-// el mapa se dibuja aunque no haya internet; las teselas salen de las zonas descargadas o de internet.
 const MAP_CSS = `
   html, body, #map { height: 100%; margin: 0; padding: 0; background: #cfe0ef; }
   #offline { display: none; position: absolute; inset: 0; align-items: center; justify-content: center;
@@ -25,9 +29,17 @@ const MAP_CSS = `
     100% { box-shadow: 0 0 0 0 rgba(193,18,31,0); } }
   .leaflet-tooltip.lbl { font: 700 13px sans-serif; color: #0B2545; padding: 2px 6px; }
   .leaflet-tooltip.lbl-emergency { background: #C1121F; color: #fff; border-color: #8E0D17; }
-  .fish { width: 28px; height: 28px; border-radius: 50%; background: #FFFFFF; border: 3px solid #1D4E89;
-    box-sizing: border-box; font-size: 15px; line-height: 22px; text-align: center; }
+  .fish { width: 30px; height: 30px; border-radius: 50%; border: 3px solid #fff; box-sizing: border-box;
+    font: 900 12px/24px sans-serif; color: #fff; text-align: center; box-shadow: 0 0 0 2px rgba(11,37,69,.85); }
   .fish-pending { border-style: dashed; opacity: 0.8; }
+  .legend { background: rgba(255,255,255,.92); border-radius: 10px; padding: 6px 8px; font: 700 13px sans-serif;
+    color: #0B2545; box-shadow: 0 1px 4px rgba(0,0,0,.35); max-width: 150px; }
+  .legend .row { display: flex; align-items: center; margin: 2px 0; white-space: nowrap; }
+  .legend .dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; margin-right: 6px;
+    box-shadow: 0 0 0 1px #0B2545; flex: none; }
+  .pin { width: 34px; height: 34px; border-radius: 50%; border: 4px solid #fff; box-sizing: border-box;
+    font: 900 14px/26px sans-serif; color: #fff; text-align: center; box-shadow: 0 0 0 2px #0B2545; }
+  .pin-start { background: #157A3A; } .pin-end { background: #C1121F; }
 `;
 
 const MAP_SCRIPT = `(function () {
@@ -40,36 +52,65 @@ const MAP_SCRIPT = `(function () {
   }
   var map = L.map('map', { zoomControl: true, attributionControl: true }).setView([-33.02, -71.63], 12);
   var CFG = window.__KS_CFG || {};
-  // Capa de teselas: si la tesela está en una zona descargada, se carga el archivo local;
+  var LAYERS = CFG.layers || {};
+  // Capa de teselas: si la tesela está en una zona descargada (de la misma capa), se carga el archivo local;
   // si no existe (o falla), se pide por internet.
   var localBase = CFG.localBase || null, localRanges = [];
-  function inLocal(z, x, y) {
+  function localDir(layerId, z, x, y) {
     for (var i = 0; i < localRanges.length; i++) {
       var r = localRanges[i];
-      if (r.z === z && x >= r.xMin && x <= r.xMax && y >= r.yMin && y <= r.yMax) return true;
+      if ((r.layer || 'calles') === layerId && r.z === z && x >= r.xMin && x <= r.xMax && y >= r.yMin && y <= r.yMax) return r.dir || '';
     }
-    return false;
+    return null;
   }
   var KsTiles = L.TileLayer.extend({
     createTile: function (coords, done) {
       var tile = document.createElement('img');
       tile.alt = ''; tile.setAttribute('role', 'presentation');
       var online = this.getTileUrl(coords);
-      var useLocal = !!localBase && inLocal(coords.z, coords.x, coords.y);
+      var dir = localBase && this.options.ksLocal ? localDir(this.options.ksId, coords.z, coords.x, coords.y) : null;
+      var useLocal = dir !== null;
       var triedOnline = !useLocal;
       tile.onload = function () { done(null, tile); };
       tile.onerror = function (e) {
         if (!triedOnline) { triedOnline = true; tile.src = online; }
         else done(e, tile);
       };
-      tile.src = useLocal ? (localBase + coords.z + '/' + coords.x + '/' + coords.y + '.png') : online;
+      tile.src = useLocal ? (localBase + dir + coords.z + '/' + coords.x + '/' + coords.y + '.png') : online;
       return tile;
     }
   });
-  var tiles = new KsTiles(CFG.tileUrl || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19, attribution: CFG.attribution || '&copy; OpenStreetMap'
-  }).addTo(map);
+  function makeLayer(id, local, extra) {
+    var d = LAYERS[id] || LAYERS.calles;
+    var opts = { maxZoom: 19, maxNativeZoom: d.maxNativeZoom || 19, attribution: d.attribution, ksId: d.id, ksLocal: local };
+    if (d.subdomains) opts.subdomains = d.subdomains;
+    for (var k in (extra || {})) opts[k] = extra[k];
+    return new KsTiles(d.url, opts);
+  }
+  var baseId = CFG.base || 'calles';
+  var baseLayer = makeLayer(baseId, true).addTo(map);
+  var overlayId = null, overlayLayer = null;
+  function setBase(id) {
+    if (!LAYERS[id] || id === baseId) return;
+    map.removeLayer(baseLayer);
+    baseId = id;
+    baseLayer = makeLayer(id, true).addTo(map);
+    baseLayer.bringToBack();
+  }
+  function setOverlay(id) {
+    if (id === overlayId) return;
+    if (overlayLayer) { map.removeLayer(overlayLayer); overlayLayer = null; }
+    overlayId = id || null;
+    if (overlayId && LAYERS[overlayId]) overlayLayer = makeLayer(overlayId, false, { opacity: 1, zIndex: 5 }).addTo(map);
+  }
+  if (CFG.overlay) setOverlay(CFG.overlay);
+
   var catchLayer = L.layerGroup().addTo(map);
+  var pinLayer = L.layerGroup().addTo(map);
+  var legend = L.control({ position: 'bottomright' });
+  var legendDiv = null;
+  legend.onAdd = function () { legendDiv = L.DomUtil.create('div', 'legend'); L.DomEvent.disableClickPropagation(legendDiv); return legendDiv; };
+  var legendOn = false;
   var zoneCircle = null;
   map.on('moveend', function () { var c = map.getCenter(); post({ type: 'moved', lat: c.lat, lon: c.lng, zoom: map.getZoom() }); });
   var meMarker = null, accCircle = null;
@@ -86,6 +127,7 @@ const MAP_SCRIPT = `(function () {
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
     return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function safeColor(c) { return /^#[0-9a-fA-F]{3,8}$/.test(String(c || '')) ? c : '#1D4E89'; }
 
   function setMe(me) {
     if (!me || typeof me.lat !== 'number') return;
@@ -98,7 +140,7 @@ const MAP_SCRIPT = `(function () {
       if (!accCircle) accCircle = L.circle(ll, { radius: me.accuracy, color: '#FF8A00', weight: 1, fillOpacity: 0.12 }).addTo(map);
       else { accCircle.setLatLng(ll); accCircle.setRadius(me.accuracy); }
     }
-    if (firstFix) { firstFix = false; moveTo(me.lat, me.lon, 15); }
+    if (firstFix) { firstFix = false; if (follow) moveTo(me.lat, me.lon, 15); }
     else if (follow) moveTo(me.lat, me.lon);
   }
 
@@ -127,14 +169,46 @@ const MAP_SCRIPT = `(function () {
     Object.keys(others).forEach(function (id) { if (!seen[id]) { map.removeLayer(others[id].m); delete others[id]; } });
   }
 
-  function setCatches(list) {
+  // Capturas (privadas) con color y sigla por especie + leyenda con las especies presentes.
+  function setCatches(list, leg) {
     catchLayer.clearLayers();
     (list || []).forEach(function (c) {
       if (typeof c.lat !== 'number') return;
-      var m = L.marker([c.lat, c.lon], { icon: L.divIcon({ className: '', html: '<div class="fish' + (c.pending ? ' fish-pending' : '') + '">🐟</div>', iconSize: [28, 28], iconAnchor: [14, 14] }) });
+      var html = '<div class="fish' + (c.pending ? ' fish-pending' : '') + '" style="background:' + safeColor(c.color) + '">' + esc(c.short || '🐟') + '</div>';
+      var m = L.marker([c.lat, c.lon], { icon: L.divIcon({ className: '', html: html, iconSize: [30, 30], iconAnchor: [15, 15] }) });
       m.bindPopup('<b>' + esc(c.label || 'Captura') + '</b>' + (c.sub ? '<br/>' + esc(c.sub) : '') + '<br/><i>Privado: sólo lo ves tú</i>');
       catchLayer.addLayer(m);
     });
+    if (leg && leg.length) {
+      if (!legendOn) { legend.addTo(map); legendOn = true; }
+      legendDiv.innerHTML = leg.map(function (l) {
+        return '<div class="row"><span class="dot" style="background:' + safeColor(l.color) + '"></span>' + esc(l.emoji || '') + ' ' + esc(l.label) + (l.count ? ' (' + Number(l.count) + ')' : '') + '</div>';
+      }).join('');
+    } else if (legendOn) { map.removeControl(legend); legendOn = false; }
+  }
+
+  // Marcadores de inicio y fin de una ruta (visor de zarpes)
+  function setPins(list) {
+    pinLayer.clearLayers();
+    (list || []).forEach(function (p) {
+      if (typeof p.lat !== 'number') return;
+      var cls = p.kind === 'end' ? 'pin-end' : 'pin-start';
+      var m = L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html: '<div class="pin ' + cls + '">' + esc(p.short || '') + '</div>', iconSize: [34, 34], iconAnchor: [17, 17] }), zIndexOffset: 900 });
+      if (p.label) m.bindTooltip(esc(p.label), { permanent: true, direction: 'top', offset: [0, -16], className: 'lbl' });
+      pinLayer.addLayer(m);
+    });
+  }
+
+  function fitAll() {
+    var b = L.latLngBounds([]);
+    track.getLatLngs().forEach(function (ll) { b.extend(ll); });
+    pinLayer.eachLayer(function (l) { b.extend(l.getLatLng()); });
+    catchLayer.eachLayer(function (l) { b.extend(l.getLatLng()); });
+    if (!b.isValid()) return;
+    programmatic = true; follow = false;
+    if (b.getNorthEast().equals(b.getSouthWest())) map.setView(b.getCenter(), 15);
+    else map.fitBounds(b, { padding: [30, 30], maxZoom: 16 });
+    setTimeout(function () { programmatic = false; }, 600);
   }
 
   function setZone(z) {
@@ -146,8 +220,11 @@ const MAP_SCRIPT = `(function () {
 
   window.__ks = function (msg) {
     try {
-      if (msg.type === 'offlineTiles') { localRanges = msg.ranges || []; if (msg.localBase !== undefined) localBase = msg.localBase; tiles.redraw(); return; }
-      if (msg.type === 'catches') { setCatches(msg.catches); return; }
+      if (msg.type === 'offlineTiles') { localRanges = msg.ranges || []; if (msg.localBase !== undefined) localBase = msg.localBase; baseLayer.redraw(); return; }
+      if (msg.type === 'layers') { setBase(msg.base); setOverlay(msg.overlay); return; }
+      if (msg.type === 'catches') { setCatches(msg.catches, msg.legend); return; }
+      if (msg.type === 'pins') { setPins(msg.pins); return; }
+      if (msg.type === 'fitAll') { fitAll(); return; }
       if (msg.type === 'zone') { setZone(msg.zone); return; }
       if (msg.type === 'fitZone' && msg.zone) { setZone(msg.zone); programmatic = true; map.fitBounds(zoneCircle.getBounds(), { padding: [10, 10] }); setTimeout(function () { programmatic = false; }, 600); return; }
       if (msg.type === 'me') setMe(msg.me);
@@ -181,20 +258,84 @@ function buildHtml(cfg) {
   );
 }
 
+// Definición de capas para la página: "Calles" usa la plantilla de app.json (expo.extra.tileUrl) si existe.
 const TILE_CFG = tileConfig();
-const HTML = buildHtml({ tileUrl: TILE_CFG.url, attribution: TILE_CFG.attribution, localBase: TILE_DIR });
+const LAYER_DEFS = {};
+[...MAP_LAYERS, ...MAP_OVERLAYS].forEach((l) => {
+  LAYER_DEFS[l.id] = { id: l.id, url: l.url, attribution: l.attribution, subdomains: l.subdomains || '', maxNativeZoom: l.maxNativeZoom };
+});
+LAYER_DEFS.calles = { ...LAYER_DEFS.calles, url: TILE_CFG.url, attribution: TILE_CFG.attribution };
+const htmlCache = {};
+function htmlFor(base, overlay) {
+  const key = `${base}|${overlay || ''}`;
+  if (!htmlCache[key]) htmlCache[key] = buildHtml({ layers: LAYER_DEFS, base, overlay, localBase: TILE_DIR });
+  return htmlCache[key];
+}
+
+// Botón y panel para elegir la capa del mapa (grande, para usar con las manos mojadas).
+function LayerSwitcher({ prefs, compact }) {
+  const [open, setOpen] = useState(false);
+  const cur = layerById(prefs.base);
+  return (
+    <View style={[styles.switcher, compact && styles.switcherCompact]} pointerEvents="box-none">
+      {open ? (
+        <View style={styles.panel}>
+          {MAP_LAYERS.map((l) => {
+            const on = prefs.base === l.id;
+            return (
+              <Pressable
+                key={l.id}
+                onPress={() => {
+                  updateMapPrefs({ base: l.id });
+                  setOpen(false);
+                }}
+                style={[styles.opt, on && styles.optOn]}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: on }}
+              >
+                <Text style={[styles.optText, on && styles.optTextOn]}>{on ? '● ' : '○ '}{l.label}</Text>
+              </Pressable>
+            );
+          })}
+          <Pressable
+            onPress={() => updateMapPrefs({ overlay: prefs.overlay ? null : 'nautico' })}
+            style={[styles.opt, prefs.overlay && styles.optOn]}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: !!prefs.overlay }}
+          >
+            <Text style={[styles.optText, prefs.overlay && styles.optTextOn]}>{prefs.overlay ? '☑ ' : '☐ '}Cartas náuticas</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      <Pressable
+        onPress={() => setOpen((o) => !o)}
+        style={styles.layerBtn}
+        accessibilityRole="button"
+        accessibilityLabel={`Capa del mapa: ${cur.label}. Cambiar capa`}
+      >
+        <Text style={styles.layerBtnText}>{open ? '✕ Cerrar' : `🗺 ${cur.label}${prefs.overlay ? ' + náutica' : ''}`}</Text>
+      </Pressable>
+    </View>
+  );
+}
 
 // Props: me {lat, lon, accuracy}, track [{lat, lon}], kayakers [...], follow, onUserMoved, baseUrl,
-//   catches [{lat, lon, label, sub, pending}] (privadas, sólo del dueño), offlineRanges [{z,xMin,xMax,yMin,yMax}],
-//   zone {lat, lon, radiusKm} (vista previa de descarga), onCenterChange({lat, lon, zoom})
+//   catches [{lat, lon, label, sub, pending, color, short}] (privadas, sólo del dueño), catchLegend [{label, color, emoji, count}],
+//   offlineRanges [{z,xMin,xMax,yMin,yMax, layer, dir}], zone {lat, lon, radiusKm} (vista previa de descarga),
+//   pins [{lat, lon, kind: 'start'|'end', label, short}], fitKey (cambia => encuadra ruta+pines+capturas),
+//   onCenterChange({lat, lon, zoom}), showLayerButton (por defecto sí), compactLayerButton
 const KayakMap = forwardRef(function KayakMap(
-  { me, track, kayakers, follow, onUserMoved, baseUrl, catches, offlineRanges, zone, onCenterChange },
+  { me, track, kayakers, follow, onUserMoved, baseUrl, catches, catchLegend, offlineRanges, zone, pins, fitKey, onCenterChange, showLayerButton = true, compactLayerButton },
   ref,
 ) {
   const web = useRef(null);
   const ready = useRef(false);
   const sentTrack = useRef(0);
   const hasOffline = !!(offlineRanges && offlineRanges.length && DOC_DIR);
+  const [prefs, setPrefs] = useState(currentMapPrefs);
+  const startPrefs = useRef(currentMapPrefs()).current; // la página arranca con esta capa; después se cambia sin recargar
+
+  useEffect(() => subscribeMapPrefs(setPrefs), []);
 
   const send = useCallback((msg) => {
     if (!web.current || !ready.current) return;
@@ -220,11 +361,13 @@ const KayakMap = forwardRef(function KayakMap(
       center: (lat, lon, zoom) => send({ type: 'center', lat, lon, zoom }),
       focus: (lat, lon, label) => send({ type: 'focus', lat, lon, label }),
       fitZone: (z) => send({ type: 'fitZone', zone: z }),
+      fitAll: () => send({ type: 'fitAll' }),
     }),
     [send],
   );
 
   const sendOffline = useCallback(() => send({ type: 'offlineTiles', ranges: offlineRanges || [] }), [offlineRanges, send]);
+  const sendCatches = useCallback(() => send({ type: 'catches', catches: catches || [], legend: catchLegend || [] }), [catches, catchLegend, send]);
 
   useEffect(() => {
     if (me) send({ type: 'me', me });
@@ -239,14 +382,27 @@ const KayakMap = forwardRef(function KayakMap(
     send({ type: 'follow', value: !!follow });
   }, [follow, send]);
   useEffect(() => {
-    send({ type: 'catches', catches: catches || [] });
-  }, [catches, send]);
+    sendCatches();
+  }, [sendCatches]);
+  useEffect(() => {
+    send({ type: 'pins', pins: pins || [] });
+  }, [pins, send]);
   useEffect(() => {
     sendOffline();
   }, [sendOffline]);
   useEffect(() => {
     send({ type: 'zone', zone: zone || null });
   }, [zone, send]);
+  useEffect(() => {
+    send({ type: 'layers', base: prefs.base, overlay: prefs.overlay });
+  }, [prefs, send]);
+  useEffect(() => {
+    if (fitKey) {
+      const t = setTimeout(() => send({ type: 'fitAll' }), 300);
+      return () => clearTimeout(t);
+    }
+    return undefined;
+  }, [fitKey, send]);
 
   const onMessage = useCallback(
     (e) => {
@@ -259,26 +415,29 @@ const KayakMap = forwardRef(function KayakMap(
       if (msg.type === 'ready') {
         ready.current = true;
         sendOffline();
+        send({ type: 'layers', base: prefs.base, overlay: prefs.overlay });
         if (me) send({ type: 'me', me });
         syncTrack(true);
         send({ type: 'kayakers', kayakers: kayakers || [] });
         send({ type: 'follow', value: !!follow });
-        send({ type: 'catches', catches: catches || [] });
+        sendCatches();
+        send({ type: 'pins', pins: pins || [] });
         if (zone) send({ type: 'zone', zone });
+        if (fitKey) setTimeout(() => send({ type: 'fitAll' }), 300);
       } else if (msg.type === 'userMoved') {
         onUserMoved && onUserMoved();
       } else if (msg.type === 'moved') {
         onCenterChange && onCenterChange({ lat: msg.lat, lon: msg.lon, zoom: msg.zoom });
       }
     },
-    [me, kayakers, follow, catches, zone, send, sendOffline, syncTrack, onUserMoved, onCenterChange],
+    [me, kayakers, follow, zone, pins, fitKey, prefs, send, sendOffline, sendCatches, syncTrack, onUserMoved, onCenterChange],
   );
 
   // Con zonas descargadas la página necesita un origen file:// para poder leer las teselas locales.
   // Sin zonas se usa la URL del proyecto de Supabase como base (las teselas en línea van con Referer).
   const source = useMemo(
-    () => ({ html: HTML, baseUrl: hasOffline ? DOC_DIR : baseUrl || undefined }),
-    [baseUrl, hasOffline],
+    () => ({ html: htmlFor(startPrefs.base, startPrefs.overlay), baseUrl: hasOffline ? DOC_DIR : baseUrl || undefined }),
+    [baseUrl, hasOffline, startPrefs],
   );
 
   return (
@@ -302,6 +461,7 @@ const KayakMap = forwardRef(function KayakMap(
         setSupportMultipleWindows={false}
         style={styles.web}
       />
+      {showLayerButton ? <LayerSwitcher prefs={prefs} compact={compactLayerButton} /> : null}
     </View>
   );
 });
@@ -311,4 +471,30 @@ export default KayakMap;
 const styles = StyleSheet.create({
   wrap: { flex: 1, overflow: 'hidden', backgroundColor: '#cfe0ef' },
   web: { flex: 1, backgroundColor: '#cfe0ef' },
+  switcher: { position: 'absolute', left: 8, bottom: 22, alignItems: 'flex-start' },
+  switcherCompact: { bottom: 18 },
+  layerBtn: {
+    minHeight: 48,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: colors.white,
+    borderWidth: 2,
+    borderColor: colors.navy,
+    justifyContent: 'center',
+    elevation: 4,
+  },
+  layerBtnText: { fontSize: 16, fontWeight: '900', color: colors.navy },
+  panel: {
+    backgroundColor: colors.white,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: colors.navy,
+    padding: 4,
+    marginBottom: 6,
+    elevation: 5,
+  },
+  opt: { minHeight: 44, paddingHorizontal: 12, borderRadius: 8, justifyContent: 'center', marginVertical: 1 },
+  optOn: { backgroundColor: colors.navy },
+  optText: { fontSize: 17, fontWeight: '800', color: colors.navy },
+  optTextOn: { color: colors.white },
 });

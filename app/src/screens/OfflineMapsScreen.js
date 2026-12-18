@@ -6,9 +6,10 @@ import KayakMap from '../components/MapView';
 import { Banner, BigButton, Card, Header } from '../components/ui';
 import { colors, sizes } from '../theme';
 import { getCurrentPosition } from '../location';
-import { deleteZone, downloadZone, rangesOfZones, tileConfig } from '../tiles';
+import { deleteZone, downloadZone, rangesOfZones, tileConfig, zoneLayer } from '../tiles';
 import { formatUTM } from '../lib/utm';
-import { formatBytes, formatClockDay, formatLatLon, planTileDownload } from '../logic';
+import { MAP_LAYERS, formatBytes, formatClockDay, formatLatLon, layerById, planTileDownload } from '../logic';
+import { currentMapPrefs, updateMapPrefs } from '../mapPrefs';
 
 const RADII = [3, 5, 10];
 
@@ -35,6 +36,7 @@ export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack
   const [radius, setRadius] = useState(5);
   const [progress, setProgress] = useState(null);
   const [result, setResult] = useState(null);
+  const [layer, setLayer] = useState('calles'); // capa a descargar (por defecto Calles)
   const job = useRef(null);
   const downloading = !!job.current && !!progress;
 
@@ -71,7 +73,7 @@ export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack
     }
     Alert.alert(
       'Descargar mapa',
-      `Se descargarán hasta ${plan.count} teselas (≈ ${formatBytes(plan.estimatedBytes)}), zooms ${plan.minZ}–${plan.maxZ}. Conviene hacerlo con Wi-Fi.`,
+      `Capa: ${layerById(layer).label}. Se descargarán hasta ${plan.count} teselas (≈ ${formatBytes(plan.estimatedBytes * (layer === 'satelite' ? 2 : 1))}), zooms ${plan.minZ}–${plan.maxZ}. Conviene hacerlo con Wi-Fi.`,
       [
         { text: 'Cancelar', style: 'cancel' },
         {
@@ -79,7 +81,7 @@ export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack
           onPress: async () => {
             setResult(null);
             setProgress({ done: 0, total: plan.count, saved: 0, skipped: 0, failed: 0, bytes: 0 });
-            const j = downloadZone(plan, { onProgress: setProgress });
+            const j = downloadZone(plan, { onProgress: setProgress, layer });
             job.current = j;
             try {
               const r = await j.promise;
@@ -146,7 +148,7 @@ export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack
       <ScrollView contentContainerStyle={styles.body}>
         <Banner
           tone="warn"
-          text="Prueba de concepto: los servidores públicos de OpenStreetMap no permiten descargas masivas para una app publicada. Úsalo sólo para probar; la versión final necesita un proveedor de teselas que permita uso sin conexión."
+          text="Prueba de concepto: los servidores públicos de OpenStreetMap, Esri y OpenTopoMap no permiten descargas masivas para una app publicada. Úsalo sólo para probar; la versión final necesita un proveedor de teselas que permita uso sin conexión."
         />
         <Card>
           <Text style={styles.label}>Centro de la zona</Text>
@@ -162,6 +164,22 @@ export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack
           ) : (
             <Text style={styles.small}>{useMap ? 'Mueve el mapa para elegir el centro.' : gpsError || 'Buscando tu posición GPS…'}</Text>
           )}
+          <Text style={[styles.label, { marginTop: 10 }]}>Capa a descargar</Text>
+          <View style={styles.row}>
+            {MAP_LAYERS.map((l) => (
+              <Chip
+                key={l.id}
+                label={l.label}
+                on={layer === l.id}
+                disabled={downloading}
+                onPress={() => {
+                  setLayer(l.id);
+                  if (currentMapPrefs().base !== l.id) updateMapPrefs({ base: l.id }); // el mapa muestra la capa elegida
+                }}
+              />
+            ))}
+          </View>
+          <Text style={styles.small}>Cada capa se guarda por separado. La capa "Cartas náuticas" sólo funciona con internet.</Text>
           <Text style={[styles.label, { marginTop: 10 }]}>Radio</Text>
           <View style={styles.row}>
             {RADII.map((r) => (
@@ -206,7 +224,7 @@ export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack
             <View key={zn.id} style={styles.zone}>
               <Pressable style={{ flex: 1 }} onPress={() => mapRef.current && mapRef.current.fitZone({ lat: zn.lat, lon: zn.lon, radiusKm: zn.radiusKm })}>
                 <Text style={styles.zoneTitle}>
-                  {zn.radiusKm} km · {zn.tiles} teselas · {formatBytes(zn.bytes)}
+                  {layerById(zoneLayer(zn)).label} · {zn.radiusKm} km · {zn.tiles} teselas · {formatBytes(zn.bytes)}
                   {zn.complete ? '' : ' · incompleta'}
                 </Text>
                 <Text style={styles.small}>{formatUTM(zn.lat, zn.lon)}</Text>
@@ -219,7 +237,7 @@ export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack
           ))}
         </Card>
         <Text style={styles.small}>
-          Teselas: {cfg.url.replace(/^https?:\/\//, '').split('/')[0]} · {cfg.attribution}. Se descargan de a 2 a la vez, identificadas como
+          Calles: {cfg.url.replace(/^https?:\/\//, '').split('/')[0]} · {cfg.attribution}. Satélite: Esri World Imagery. Topográfico: OpenTopoMap. Se descargan de a 2 a la vez, identificadas como
           "KayakSeguro/1.0 (prototipo)". Sobre zoom 15 el mapa sin señal se ve borroso o en blanco.
         </Text>
       </ScrollView>

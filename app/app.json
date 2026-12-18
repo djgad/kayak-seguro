@@ -2,7 +2,7 @@
   "expo": {
     "name": "Kayak Seguro",
     "slug": "kayak-seguro",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -24,9 +24,13 @@
         "FOREGROUND_SERVICE",
         "FOREGROUND_SERVICE_LOCATION",
         "POST_NOTIFICATIONS",
-        "VIBRATE"
+        "VIBRATE",
+        "CAMERA"
       ],
-      "versionCode": 3
+      "versionCode": 4,
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -48,6 +52,23 @@
         "expo-notifications",
         {
           "color": "#FF8A00"
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Kayak Seguro usa la cámara para mostrarte el camino de vuelta a tu punto de zarpe.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": false
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": true
         }
       ]
     ],

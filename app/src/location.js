@@ -1,5 +1,6 @@
-// GPS: seguimiento en primer plano (watchPositionAsync) y, fuera de Expo Go, en segundo plano
-// con un servicio en primer plano de Android (expo-task-manager + startLocationUpdatesAsync).
+// GPS: fuera de Expo Go (APK), un servicio en primer plano de Android (expo-task-manager +
+// startLocationUpdatesAsync) entrega un punto cada 5 s / 5 m también con la pantalla apagada; en Expo Go
+// (o si el servicio no parte) se usa watchPositionAsync con la app abierta.
 // Los puntos se guardan en una cola en el teléfono y se envían a Supabase (RPC add_positions) en lotes
 // cada ~10 s; sin señal quedan en la cola y se reenvían al volver la conexión.
 //
@@ -16,6 +17,26 @@ import { colors } from './theme';
 export const BACKGROUND_TASK = 'kayak-seguro-ubicacion';
 
 export const isExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+
+// v4: un punto cada 5 s o cada 5 m (lo que ocurra primero según el sistema) para grabar toda la trayectoria.
+const TIME_INTERVAL_MS = 5000;
+const DISTANCE_INTERVAL_M = 5;
+const TASK_OPTIONS = {
+  accuracy: Location.Accuracy.High,
+  timeInterval: TIME_INTERVAL_MS,
+  distanceInterval: DISTANCE_INTERVAL_M,
+  deferredUpdatesInterval: 0,
+  deferredUpdatesDistance: 0,
+  pausesUpdatesAutomatically: false,
+  activityType: Location.ActivityType.OtherNavigation,
+  showsBackgroundLocationIndicator: true,
+  foregroundService: {
+    notificationTitle: 'Kayak Seguro está registrando tu ruta',
+    notificationBody: 'Zarpe activo: tu posición se comparte para tu seguridad.',
+    notificationColor: colors.orange,
+    killServiceOnDestroy: false,
+  },
+};
 
 const pointListeners = new Set();
 const queueListeners = new Set();
@@ -170,31 +191,21 @@ export async function startTracking(tripId) {
   if (isExpoGo) {
     note = 'En Expo Go la ruta se registra con la app abierta.';
   } else {
+    // v4: el servicio en primer plano de Android ("Kayak Seguro está registrando tu ruta") sigue recibiendo
+    // posiciones con la pantalla apagada. Iniciado con la app abierta funciona incluso con el permiso
+    // "Sólo mientras se usa la app"; "Permitir todo el tiempo" lo hace más robusto (Android no lo corta).
+    let bgGranted = false;
     try {
       const bg = await Location.requestBackgroundPermissionsAsync();
-      if (bg.granted) {
-        const already = await Location.hasStartedLocationUpdatesAsync(BACKGROUND_TASK).catch(() => false);
-        if (!already) {
-          await Location.startLocationUpdatesAsync(BACKGROUND_TASK, {
-            accuracy: Location.Accuracy.High,
-            timeInterval: 5000,
-            distanceInterval: 10,
-            pausesUpdatesAutomatically: false,
-            showsBackgroundLocationIndicator: true,
-            foregroundService: {
-              notificationTitle: 'Kayak Seguro está registrando tu ruta',
-              notificationBody: 'Zarpe activo: tu posición se comparte para tu seguridad.',
-              notificationColor: colors.orange,
-              killServiceOnDestroy: false,
-            },
-          });
-        }
-        backgroundActive = true;
-      } else {
-        note = 'Sin permiso de ubicación "Permitir todo el tiempo": la ruta sólo se registra con la app abierta.';
-      }
+      bgGranted = !!bg.granted;
+    } catch {}
+    try {
+      const already = await Location.hasStartedLocationUpdatesAsync(BACKGROUND_TASK).catch(() => false);
+      if (!already) await Location.startLocationUpdatesAsync(BACKGROUND_TASK, TASK_OPTIONS);
+      backgroundActive = true;
+      if (!bgGranted) note = 'Consejo: en Ajustes > Apps > Kayak Seguro > Ubicación elige "Permitir todo el tiempo" para que Android no corte el registro de la ruta.';
     } catch (e) {
-      note = 'No se pudo activar el registro en segundo plano: la ruta se registra con la app abierta.';
+      note = 'No se pudo activar el registro con la pantalla apagada: la ruta se registra con la app abierta.';
     }
   }
 
@@ -202,7 +213,7 @@ export async function startTracking(tripId) {
   // (así no se duplican). Si no, usamos watchPositionAsync.
   if (!backgroundActive) {
     watcher = await Location.watchPositionAsync(
-      { accuracy: Location.Accuracy.High, timeInterval: 5000, distanceInterval: 10 },
+      { accuracy: Location.Accuracy.High, timeInterval: TIME_INTERVAL_MS, distanceInterval: DISTANCE_INTERVAL_M },
       (loc) => {
         handleLocations([loc]).catch(() => {});
       },

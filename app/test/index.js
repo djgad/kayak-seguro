@@ -4,3 +4,4 @@
 require('./logic.test.js');
 require('./v2.test.js');
 require('./supabase.test.js');
+require('./v4.test.js');
