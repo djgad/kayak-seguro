@@ -1,0 +1,30 @@
+{
+  "name": "kayak-seguro-server",
+  "version": "1.0.0",
+  "description": "Servidor prototipo de Kayak Seguro (zarpes, posiciones en vivo, vigilante y alertas)",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/index.js",
+    "dev": "node --env-file-if-exists=.env --watch src/index.js",
+    "simulate": "node --env-file-if-exists=.env scripts/simulate.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.6",
+    "express": "^5.3.0",
+    "google-auth-library": "^11.4.1",
+    "jsonwebtoken": "^9.0.3",
+    "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.4"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  }
+}

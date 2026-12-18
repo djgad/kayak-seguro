@@ -1,0 +1,11 @@
+# Configuración mínima para la CLI de Supabase (opcional). Lo importante: qué funciones validan JWT.
+project_id = "kayak-seguro"
+
+[functions.report]
+verify_jwt = false   # el link del informe lo abren personas sin cuenta (protegido por la clave k)
+
+[functions.send-whatsapp]
+verify_jwt = false   # lo llama pg_cron con el encabezado x-kayak-cron-secret
+
+[functions.weather]
+verify_jwt = true    # sólo usuarios con sesión
