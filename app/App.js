@@ -1,6 +1,6 @@
 // Kayak Seguro — raíz de la app. Navegación simple por estado (sin librería de navegación).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, BackHandler, Linking, StatusBar as RNStatusBar, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, BackHandler, Linking, StatusBar as RNStatusBar, StyleSheet, Text, View, Pressable } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
 
@@ -37,11 +37,19 @@ import { addCatch, addCatchQueueListener, flushCatches, queuedToCatch } from './
 import { startCapsizeMonitor } from './src/capsize';
 import { listZones, rangesOfZones } from './src/tiles';
 import { addSosAlarmListener, startSosAlarm, stopSosAlarm } from './src/sosAlarm';
+import { sendEmergencySms } from './src/smsAlert';
+import { playZarpeMusic, useZarpeMusicPlaying } from './src/zarpeMusic';
 // v0.5
 import { cachedConditions, fetchConditions, quickPoint } from './src/conditions';
 import { conditionsTexts, needsRefresh } from './src/conditionsLogic';
 import { CHAT_POLL_IDLE_MS, CHAT_POLL_OPEN_MS, countUnread, maxId, mergeMessages, parseChatRows, relativeTimeEs, validateChatBody } from './src/chatLogic';
 import { catchPoints, gameState, newUnlocks } from './src/gameLogic';
+// v0.6
+import { NOT_LIVE_TEXT, isNotLiveError } from './src/piqueLogic';
+import { moonInfo, tideCacheKey, tideSummary } from './src/tideMoonLogic';
+import { mergeSpots, spotsToStars } from './src/spotsLogic';
+import { loadTides } from './src/tides';
+import { addSpot, addSpotQueueListener, flushSpots, removeQueuedSpot, updateQueuedSpot } from './src/spots';
 
 import LoginScreen from './src/screens/LoginScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
@@ -66,6 +74,10 @@ import ChatScreen from './src/screens/ChatScreen';
 import GameScreen from './src/screens/GameScreen';
 import AdminScreen from './src/screens/AdminScreen';
 import MapScreen from './src/screens/MapScreen';
+import PiqueScreen from './src/screens/PiqueScreen';
+import TidesScreen from './src/screens/TidesScreen';
+import SpotsScreen from './src/screens/SpotsScreen';
+import SpotForm from './src/components/SpotForm';
 
 const OPEN_STATUSES = ['active', 'alarm', 'returning', 'emergency'];
 const NEARBY_POLL_MS = 10000;
@@ -132,7 +144,9 @@ export default function App() {
   const [nearbyHidden, setNearbyHidden] = useState(null); // aviso de kayakista cercano cerrado con ✕
   // v0.5
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const zarpeMusic = useZarpeMusicPlaying();
   const [isAdmin, setIsAdmin] = useState(false);
+  const [adminSession, setAdminSession] = useState(false); // v0.6: sólo si ingresó como administrador
   const [conditions, setConditionsState] = useState(null); // tiempo actual de la barra superior
   const [conditionsLoading, setConditionsLoading] = useState(false);
   const [fallbackPos, setFallbackPos] = useState(null); // posición sin zarpe (tiempo y chat)
@@ -148,6 +162,21 @@ export default function App() {
   const [catchesError, setCatchesError] = useState(null);
   const [celebration, setCelebration] = useState(null);
   const [xpToast, setXpToast] = useState(null);
+  // v0.6
+  const [share, setShare] = useState({ value: null }); // profiles.share_catches
+  const [spots, setSpots] = useState([]); // puntos guardados en Supabase
+  const [spotQueue, setSpotQueue] = useState([]); // puntos sin enviar (sin señal o tabla aún no instalada)
+  const [spotsLoading, setSpotsLoading] = useState(false);
+  const [spotsError, setSpotsError] = useState(null);
+  const [spotsNotLive, setSpotsNotLive] = useState(false);
+  const [spotDraft, setSpotDraft] = useState(null); // { mode: 'new'|'edit', lat, lon, name, note, id, pending, source }
+  const [spotSaving, setSpotSaving] = useState(false);
+  const [arTarget, setArTarget] = useState(null); // { lat, lon, name } (punto favorito) o null = punto de zarpe
+  const [arReturn, setArReturn] = useState('trip');
+  const [mapBack, setMapBack] = useState(null); // 'spots' si el mapa se abrió desde Mis puntos
+  const [freeMapFocus, setFreeMapFocus] = useState(null);
+  const [tides, setTides] = useState(null); // { series, at, stale, lat, lon, noData, error }
+  const [tidesLoading, setTidesLoading] = useState(false);
 
   // Refs para los manejadores de tiempo real / GPS (evitan cierres con estado viejo)
   const tripRef = useRef(null);
@@ -193,6 +222,8 @@ export default function App() {
         return;
       }
       setTrip((prev) => ({ ...(prev && prev.id === t.id ? prev : {}), ...t, track: undefined }));
+      // v0.6: SMS automático a los contactos cuando el zarpe pasa a emergencia (no se repite por zarpe y motivo)
+      if (t.status === 'emergency') sendEmergencySms({ user: userRef.current, trip: t });
       await storage.setStoredTrip(t);
       const group = t.status === 'active' || t.status === 'alarm' ? 'on' : t.status === 'returning' ? 'ret' : 'off';
       const key = `${t.id}|${t.eta}|${group}|${t.returnDeadline || ''}`;
@@ -238,6 +269,16 @@ export default function App() {
     if (saved.length) setTripCatches((prev) => [...saved, ...prev.filter((p) => !saved.some((x) => x.id === p.id))]);
     const all = (done || []).map((d) => d.saved).filter(Boolean);
     if (all.length) setAllCatches((prev) => [...all, ...prev.filter((p) => !all.some((x) => x.id === p.id))]);
+  }, []);
+
+  // v0.6: puntos de pesca pendientes -> Supabase
+  const syncSpots = useCallback(async () => {
+    const done = await flushSpots().catch(() => []);
+    const saved = (done || []).map((d) => d.saved).filter(Boolean);
+    if (saved.length) {
+      setSpots((prev) => [...saved, ...prev.filter((p) => !saved.some((x) => x.id === p.id))]);
+      setSpotsNotLive(false);
+    }
   }, []);
 
   const reloadZones = useCallback(async () => {
@@ -292,11 +333,16 @@ export default function App() {
       setContacts([]);
       setKayakers([]);
       setIsAdmin(false);
+      setAdminSession(false);
       setChatMessages([]);
       setChatLoaded(false);
       setAllCatches([]);
       setCatchesReady(false);
       celebratedRef.current = null;
+      setSpots([]);
+      setShare({ value: null });
+      setArTarget(null);
+      setSpotDraft(null);
       setDrawerOpen(false);
       setScreen('login');
     } finally {
@@ -360,6 +406,7 @@ export default function App() {
     const offSos = addSosListener(setSosPendingState);
     const offCatchQ = addCatchQueueListener(setCatchQueue);
     const offAlarm = addSosAlarmListener(setAlarmPlaying);
+    const offSpotQ = addSpotQueueListener(setSpotQueue);
     storage.peekQueue().then((q) => setQueued(q.length));
     const appSub = AppState.addEventListener('change', (st) => setAppActive(st === 'active'));
     return () => {
@@ -369,6 +416,7 @@ export default function App() {
       offSos();
       offCatchQ();
       offAlarm();
+      offSpotQ();
       appSub.remove();
     };
   }, []);
@@ -405,6 +453,7 @@ export default function App() {
     onConnect: () => {
       flushQueue();
       syncCatches();
+      syncSpots();
       retrySosNow().catch(() => {});
       if (tripRef.current) {
         refreshActiveTrip();
@@ -547,8 +596,12 @@ export default function App() {
   useEffect(() => {
     if (!userId) return undefined;
     let alive = true;
-    api
-      .isAdmin()
+    storage
+      .getAdminSession()
+      .then((on) => {
+        if (alive) setAdminSession(on);
+        return on ? api.isAdmin() : false;
+      })
       .then((v) => alive && setIsAdmin(!!v))
       .catch(() => {});
     return () => {
@@ -627,6 +680,95 @@ export default function App() {
   }, [allCatches, catchQueue]);
   const game = useMemo(() => gameState(allCatchList), [allCatchList]);
 
+  // ---------- v0.6: compartir capturas (mapa de pique), puntos de pesca y mareas ----------
+  const shareRef = useRef(share);
+  shareRef.current = share;
+  const loadShare = useCallback(async () => {
+    setShare((s0) => ({ ...s0, loading: true, error: null }));
+    try {
+      const v = await api.getShareCatches();
+      setShare({ value: v });
+    } catch (e) {
+      if (isNotLiveError(e)) setShare({ value: null, notLive: true });
+      else setShare({ value: null, error: e.status === 0 ? 'Sin conexión: no se pudo leer esta preferencia.' : e.message });
+    }
+  }, []);
+  const onShareChange = async (v) => {
+    const prev = shareRef.current.value;
+    setShare({ value: v, saving: true });
+    try {
+      const saved = await api.setShareCatches(v);
+      setShare({ value: saved });
+    } catch (e) {
+      if (isNotLiveError(e)) {
+        setShare({ value: null, notLive: true });
+        Alert.alert('Mapa de pique', NOT_LIVE_TEXT);
+      } else {
+        setShare({ value: prev });
+        Alert.alert('No se pudo guardar', e.status === 0 ? 'Sin conexión. Intenta de nuevo cuando tengas señal.' : e.message);
+      }
+    }
+  };
+  useEffect(() => {
+    if (userId) loadShare();
+  }, [userId, loadShare]);
+  // Si no se pudo leer (sin señal), se reintenta al abrir el mapa de pique o la configuración
+  useEffect(() => {
+    const s0 = shareRef.current;
+    if (userId && (screen === 'pique' || screen === 'settings') && s0.value === null && !s0.loading) loadShare();
+  }, [screen, userId, loadShare]);
+
+  const loadSpots = useCallback(async () => {
+    setSpotsLoading(true);
+    try {
+      setSpots(await api.listSpots());
+      setSpotsError(null);
+      setSpotsNotLive(false);
+    } catch (e) {
+      if (isNotLiveError(e)) setSpotsNotLive(true);
+      else setSpotsError(e.status === 0 ? 'Sin conexión: se muestran los puntos guardados en este teléfono.' : e.message);
+    } finally {
+      setSpotsLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    if (!userId) return;
+    loadSpots().then(() => syncSpots());
+  }, [userId, loadSpots, syncSpots]);
+  const allSpots = useMemo(() => mergeSpots(spots, spotQueue), [spots, spotQueue]);
+  const spotStars = useMemo(() => spotsToStars(allSpots), [allSpots]);
+
+  // Mareas (Open-Meteo, caché de 6 h por zona): en el panel y en "Mareas y luna"
+  const refreshTides = useCallback(
+    async ({ force = false, ask = false } = {}) => {
+      let p = anyPosRef.current;
+      if (!p || ask) p = (await refreshFallback({ ask, force: ask && !myPosRef.current })) || p;
+      if (!p) {
+        if (ask) Alert.alert('Ubicación', 'No se pudo obtener tu posición. Activa el GPS y el permiso de ubicación de Kayak Seguro.');
+        return;
+      }
+      setTidesLoading(true);
+      try {
+        const r = await loadTides(p.lat, p.lon, { force });
+        setTides({ ...r, noData: !r.series, error: null });
+      } catch (e) {
+        const msg = 'Sin conexión: no se pudo cargar el pronóstico de marea.';
+        setTides((prev) => (prev && prev.series ? { ...prev, error: msg } : { series: null, lat: p.lat, lon: p.lon, error: msg }));
+      } finally {
+        setTidesLoading(false);
+      }
+    },
+    [refreshFallback],
+  );
+  const tidesZone = anyPos ? tideCacheKey(anyPos.lat, anyPos.lon) : '';
+  const tidesScreenOn = screen === 'dashboard' || screen === 'tides';
+  useEffect(() => {
+    if (!token || !appActive || !tidesScreenOn) return undefined;
+    refreshTides();
+    const iv = setInterval(() => refreshTides(), 30 * 60000);
+    return () => clearInterval(iv);
+  }, [token, appActive, tidesScreenOn, tidesZone, refreshTides]);
+
   // Celebraciones: una sola vez por medalla/nivel (guardado en el teléfono). La primera vez en este teléfono
   // se marcan en silencio las que ya tenías.
   useEffect(() => {
@@ -690,6 +832,9 @@ export default function App() {
       storage.getCatchQueue().then((q) => {
         if (q.length) syncCatches();
       });
+      storage.getSpotQueue().then((q) => {
+        if (q.length) syncSpots();
+      });
     }, 30000);
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'active') {
@@ -701,7 +846,7 @@ export default function App() {
       clearInterval(iv);
       sub.remove();
     };
-  }, [token, refreshActiveTrip, syncCatches]);
+  }, [token, refreshActiveTrip, syncCatches, syncSpots]);
 
   // Al tocar una notificación de alarma, ir a la pantalla del zarpe
   useEffect(() => {
@@ -737,10 +882,15 @@ export default function App() {
         return true;
       }
       if (screen === 'ar') {
-        setScreen(tripRef.current ? 'trip' : 'dashboard');
+        closeAr();
         return true;
       }
-      if (screen === 'offline' || screen === 'logbook' || screen === 'chat' || screen === 'game' || screen === 'map') {
+      if (screen === 'map' && mapBack) {
+        closeMap();
+        return true;
+      }
+      if (['offline', 'logbook', 'chat', 'game', 'map', 'pique', 'spots', 'tides'].includes(screen)) {
+        if (screen === 'map') setFreeMapFocus(null);
         if (screen === 'logbook') loadAllCatches();
         setScreen(subReturn === 'trip' && tripRef.current ? 'trip' : 'dashboard');
         return true;
@@ -752,7 +902,8 @@ export default function App() {
       return false;
     });
     return () => sub.remove();
-  }, [screen, settingsReturn, subReturn, loadAllCatches]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen, settingsReturn, subReturn, loadAllCatches, mapBack, arReturn]);
 
   // ---------- Detección de vuelco (sólo con zarpe abierto y la app en primer plano) ----------
   const tripId = trip ? trip.id : null;
@@ -796,10 +947,27 @@ export default function App() {
   };
 
   // ---------- Acciones ----------
-  const onLoggedIn = async (tk, u) => {
+  const onLoggedIn = async (tk, u, opts = {}) => {
     if (u) await storage.setUser(u);
+    await storage.setAdminSession(!!opts.asAdmin).catch(() => {});
+    setAdminSession(!!opts.asAdmin);
     setTokenState(tk);
     setUserState(u || null);
+    if (opts.asAdmin) {
+      // v0.6: ingreso de administrador → comprobar el permiso y abrir directo el modo administrador
+      let ok = false;
+      try {
+        ok = !!(await api.isAdmin());
+      } catch (e) {}
+      if (ok) {
+        setIsAdmin(true);
+        setScreen('admin');
+        return;
+      }
+      await storage.setAdminSession(false).catch(() => {});
+      setAdminSession(false);
+      Alert.alert('Modo administrador', 'Esta cuenta no es de administrador. Entraste como pescador.');
+    }
     try {
       const active = await loadMe();
       setScreen(active ? 'trip' : 'dashboard');
@@ -814,6 +982,7 @@ export default function App() {
     await applyTrip(t);
     await beginTracking(t);
     setScreen('trip');
+    playZarpeMusic();
   };
 
   const whatsappFallback = () => {
@@ -864,6 +1033,9 @@ export default function App() {
       setBusy(false);
     }
   };
+
+  // v0.6: botones rápidos de la alarma: "llego en 30 min / 1 h / 2 h" (desde ahora)
+  const extendEta = (minutes) => doConfirm(new Date(Date.now() + minutes * 60000));
 
   const confirmWithNewEta = async () => {
     const t = tripRef.current;
@@ -947,6 +1119,7 @@ export default function App() {
       })
       .catch(() => {});
     const p = await currentPoint();
+    sendEmergencySms({ user, trip: t, position: p, reason: kind === 'vuelco' ? 'vuelco' : 'sos', contacts });
     const sending = sendSos({ tripId: t.id, lat: p && p.lat, lon: p && p.lon, kind });
     // v4: abrir WhatsApp con el SOS listo para el primer contacto (el usuario presiona Enviar)
     if (contacts[0]) whatsappSos(contacts[0], kind, p);
@@ -1113,9 +1286,135 @@ export default function App() {
       ],
     );
 
+  // Realidad aumentada: sin target = punto de zarpe; con target = punto de pesca favorito (v0.6)
+  const openAr = (target, from) => {
+    setArTarget(target || null);
+    setArReturn(from || (tripRef.current ? 'trip' : 'dashboard'));
+    setScreen('ar');
+  };
+  const closeAr = () => {
+    const back = arReturn;
+    setArTarget(null);
+    setScreen(back === 'trip' && !tripRef.current ? 'dashboard' : back || 'dashboard');
+  };
+
+  // v0.6: la guía con cámara hacia el punto de zarpe se activa sólo cuando marcaste que vas de vuelta
+  // (o si hay una emergencia activa).
   const onReturnHomeTile = () => {
-    if (tripRef.current) setScreen('ar');
-    else Alert.alert('Volver a casa', 'Disponible durante un zarpe: la cámara muestra una línea verde hacia tu punto de zarpe.');
+    const t = tripRef.current;
+    if (!t) {
+      Alert.alert('Volver a casa', 'Disponible durante un zarpe, cuando marques que vas de vuelta. Para ir a uno de tus puntos de pesca usa ⭐ Mis puntos → "Ir con la cámara".');
+      return;
+    }
+    if (t.status === 'returning' || t.status === 'emergency') {
+      openAr(null, 'trip');
+      return;
+    }
+    Alert.alert('Volver a casa', 'La guía con la cámara se activa cuando marcas que vas de vuelta a tierra. ¿Marcar ahora que vas de regreso?', [
+      { text: 'Todavía no', style: 'cancel' },
+      {
+        text: 'Sí, voy de regreso',
+        onPress: async () => {
+          await doConfirm();
+          const n = tripRef.current;
+          if (n && (n.status === 'returning' || n.status === 'emergency')) openAr(null, 'trip');
+        },
+      },
+    ]);
+  };
+
+  // ---------- v0.6: puntos de pesca favoritos ----------
+  const newSpotAt = (p, source) => {
+    if (!p || typeof p.lat !== 'number') return;
+    setSpotDraft({ mode: 'new', lat: p.lat, lon: p.lon, source: source || 'Elegido en el mapa' });
+  };
+  const saveSpotHere = async () => {
+    let p = myPosRef.current;
+    if (!p) p = await refreshFallback({ ask: true, force: true });
+    if (!p) {
+      Alert.alert('Sin posición GPS', 'No se pudo obtener tu posición. Activa el GPS o elige el punto en el mapa.');
+      return;
+    }
+    newSpotAt(p, `Mi posición${typeof p.accuracy === 'number' ? ` (± ${Math.round(p.accuracy)} m)` : ''}`);
+  };
+  const editSpot = (spot) => setSpotDraft({ mode: 'edit', id: spot.id, pending: !!spot.pending, lat: spot.lat, lon: spot.lon, name: spot.name, note: spot.note });
+  const onSpotFormSave = async (value) => {
+    const d = spotDraft;
+    if (!d) return;
+    setSpotSaving(true);
+    try {
+      if (d.mode === 'edit') {
+        if (d.pending) await updateQueuedSpot(d.id, value);
+        else {
+          const saved = await api.updateSpot(d.id, value);
+          setSpots((prev) => prev.map((x) => (x.id === saved.id ? saved : x)));
+        }
+      } else {
+        const r = await addSpot({ ...value, lat: d.lat, lon: d.lon });
+        if (r.saved) setSpots((prev) => [r.saved, ...prev]);
+        else if (r.notLive) {
+          setSpotsNotLive(true);
+          Alert.alert('Punto guardado en el teléfono', `${NOT_LIVE_TEXT} Se subirá solo cuando esté activo.`);
+        } else Alert.alert('Punto guardado', 'Sin señal: quedó guardado en el teléfono y se enviará cuando haya conexión.');
+      }
+      setSpotDraft(null);
+    } catch (e) {
+      Alert.alert('No se pudo guardar el punto', e.message);
+    } finally {
+      setSpotSaving(false);
+    }
+  };
+  const deleteSpot = (spot) => {
+    Alert.alert('Eliminar punto', `¿Eliminar "${spot.name}"? No se puede deshacer.`, [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Eliminar',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            if (spot.pending) await removeQueuedSpot(spot.id);
+            else {
+              await api.deleteSpot(spot.id);
+              setSpots((prev) => prev.filter((x) => x.id !== spot.id));
+            }
+          } catch (e) {
+            Alert.alert('No se pudo eliminar', e.status === 0 ? 'Sin conexión. Intenta de nuevo cuando tengas señal.' : e.message);
+          }
+        },
+      },
+    ]);
+  };
+  const spotTarget = (spot) => ({ lat: spot.lat, lon: spot.lon, name: spot.name });
+  const showSpotOnMap = (spot, from) => {
+    const f = { lat: spot.lat, lon: spot.lon, label: `★ ${spot.name}`, key: Date.now() };
+    if (tripRef.current) {
+      setMapFocus(f);
+      setScreen('trip');
+      return;
+    }
+    setFreeMapFocus(f);
+    if (from === 'spots') {
+      setMapBack('spots');
+      setScreen('map');
+    } else openSub('map', 'dashboard');
+  };
+  // Al tocar una estrella en un mapa
+  const onSpotTap = (id) => {
+    const spot = allSpots.find((x) => String(x.id) === String(id));
+    if (!spot) return;
+    Alert.alert(`★ ${spot.name}`, spot.note || 'Punto de pesca guardado (privado).', [
+      { text: 'Cerrar', style: 'cancel' },
+      { text: 'Editar', onPress: () => editSpot(spot) },
+      { text: 'Ir con la cámara', onPress: () => openAr(spotTarget(spot), screen === 'ar' ? arReturn : screen) },
+    ]);
+  };
+  const onMapLongPress = (p) => newSpotAt(p, 'Elegido en el mapa');
+  const closeMap = () => {
+    setFreeMapFocus(null);
+    if (mapBack) {
+      setScreen(mapBack);
+      setMapBack(null);
+    } else closeSub();
   };
 
   const showConditions = () => {
@@ -1161,6 +1460,8 @@ export default function App() {
         goZarpe();
         break;
       case 'mapa':
+        setMapBack(null);
+        setFreeMapFocus(null);
         if (tripRef.current) setScreen('trip');
         else openSub('map', 'dashboard');
         break;
@@ -1169,6 +1470,15 @@ export default function App() {
         break;
       case 'bitacora':
         openSub('logbook', from);
+        break;
+      case 'pique':
+        openSub('pique', from);
+        break;
+      case 'puntos':
+        openSub('spots', from);
+        break;
+      case 'mareas':
+        openSub('tides', from);
         break;
       case 'juego':
         loadAllCatches();
@@ -1207,7 +1517,22 @@ export default function App() {
   };
 
   const menuCurrent =
-    { dashboard: 'inicio', trip: 'zarpe', zarpe: 'zarpe', map: 'mapa', chat: 'chat', logbook: 'bitacora', game: 'juego', contacts: 'contactos', offline: 'offline', settings: 'config', admin: 'admin' }[screen] || null;
+    {
+      dashboard: 'inicio',
+      trip: 'zarpe',
+      zarpe: 'zarpe',
+      map: 'mapa',
+      chat: 'chat',
+      logbook: 'bitacora',
+      game: 'juego',
+      contacts: 'contactos',
+      offline: 'offline',
+      settings: 'config',
+      admin: 'admin',
+      pique: 'pique',
+      spots: 'puntos',
+      tides: 'mareas',
+    }[screen] || null;
 
   // ---------- Render ----------
   const mode = alarmMode(trip, now);
@@ -1234,7 +1559,7 @@ export default function App() {
   } else if (!isConfigured) {
     content = <SetupScreen />;
   } else if (screen === 'settings') {
-    content = <SettingsScreen onBack={() => setScreen(token ? settingsReturn : 'login')} loggedIn={!!token} />;
+    content = <SettingsScreen onBack={() => setScreen(token ? settingsReturn : 'login')} loggedIn={!!token} share={share} onShareChange={onShareChange} />;
   } else if (!token) {
     content = <LoginScreen onLoggedIn={onLoggedIn} onOpenSettings={() => openSettings('login')} />;
   } else if (screen === 'contacts') {
@@ -1249,6 +1574,7 @@ export default function App() {
           closeSub();
         }}
         offlineRanges={offlineRanges}
+        shareCatches={share.value}
       />
     );
   } else if (screen === 'chat') {
@@ -1278,7 +1604,63 @@ export default function App() {
   } else if (screen === 'game') {
     content = <GameScreen game={game} loading={catchesLoading} error={catchesError} onRefresh={loadAllCatches} onBack={closeSub} />;
   } else if (screen === 'map') {
-    content = <MapScreen myPos={anyPos} catches={allCatchList} offlineRanges={offlineRanges} onBack={closeSub} onZarpe={goZarpe} />;
+    content = (
+      <MapScreen
+        myPos={anyPos}
+        catches={allCatchList}
+        offlineRanges={offlineRanges}
+        onBack={closeMap}
+        onZarpe={goZarpe}
+        onMenu={() => setDrawerOpen(true)}
+        spots={spotStars}
+        focus={freeMapFocus}
+        onLongPress={onMapLongPress}
+        onSpotTap={onSpotTap}
+      />
+    );
+  } else if (screen === 'pique') {
+    content = (
+      <PiqueScreen
+        myPos={anyPos}
+        spots={spotStars}
+        offlineRanges={offlineRanges}
+        share={share}
+        onShareChange={onShareChange}
+        onBack={closeSub}
+        onLongPress={onMapLongPress}
+        onSpotTap={onSpotTap}
+      />
+    );
+  } else if (screen === 'tides') {
+    content = (
+      <TidesScreen
+        tides={tides}
+        loading={tidesLoading}
+        position={anyPos}
+        onRefresh={() => refreshTides({ force: true })}
+        onRequestPosition={() => refreshTides({ ask: true, force: true })}
+        onBack={closeSub}
+      />
+    );
+  } else if (screen === 'spots') {
+    content = (
+      <SpotsScreen
+        spots={allSpots}
+        myPos={anyPos}
+        loading={spotsLoading}
+        error={spotsError}
+        notLive={spotsNotLive}
+        offlineRanges={offlineRanges}
+        onRefresh={() => loadSpots().then(() => syncSpots())}
+        onSaveHere={saveSpotHere}
+        onNewAt={newSpotAt}
+        onEdit={editSpot}
+        onDelete={deleteSpot}
+        onGoAr={(sp) => openAr(spotTarget(sp), 'spots')}
+        onShowMap={(sp) => showSpotOnMap(sp, 'spots')}
+        onBack={closeSub}
+      />
+    );
   } else if (screen === 'admin' && isAdmin) {
     content = (
       <AdminScreen
@@ -1291,8 +1673,8 @@ export default function App() {
         }}
       />
     );
-  } else if (screen === 'ar' && trip) {
-    content = <ReturnHomeScreen trip={trip} track={track} myPos={myPos} onBack={() => setScreen('trip')} />;
+  } else if (screen === 'ar' && (trip || arTarget)) {
+    content = <ReturnHomeScreen trip={trip} track={track} myPos={myPos || anyPos} target={arTarget} onBack={closeAr} watchGps={!trip} />;
   } else if (screen === 'zarpe') {
     content = <ZarpeScreen contacts={contacts} onBack={() => setScreen('dashboard')} onStarted={onTripStarted} />;
   } else if (screen === 'trip' && trip) {
@@ -1327,7 +1709,9 @@ export default function App() {
         onAddCatch={() => setCatchFormOpen(true)}
         onOfflineMaps={() => openSub('offline', 'trip')}
         onlineText={onlineBadgeText(online)}
-        onReturnHome={() => setScreen('ar')}
+        onReturnHome={onReturnHomeTile}
+        onExtend={extendEta}
+        onMenu={() => setDrawerOpen(true)}
         emergencyHidden={emergencyHidden === emergencyKey}
         nearbyHidden={nearbyHidden}
         onShowNearby={() => {
@@ -1338,6 +1722,9 @@ export default function App() {
         alarmPlaying={alarmPlaying}
         onStopAlarm={stopSosAlarm}
         waPanel={sosWa.active ? waPanel(false) : null}
+        spots={spotStars}
+        onLongPress={onMapLongPress}
+        onSpotTap={onSpotTap}
       />
     );
   } else {
@@ -1368,11 +1755,20 @@ export default function App() {
         onMap={() => (tripRef.current ? setScreen('trip') : openSub('map', 'dashboard'))}
         onReturnHome={onReturnHomeTile}
         onSosInfo={showSosInfo}
+        onPique={() => openSub('pique', 'dashboard')}
+        onSpots={() => openSub('spots', 'dashboard')}
+        spotsCount={allSpots.length}
+        onTides={() => openSub('tides', 'dashboard')}
+        moon={moonInfo(new Date())}
+        tides={tides ? { ...tides, summary: tides.series ? tideSummary(tides.series, Date.now()) : null } : null}
+        tidesLoading={tidesLoading}
       />
     );
   }
 
-  const showTopBar = !booting && isConfigured && !!token && screen !== 'ar' && screen !== 'login';
+  // v0.6: en el zarpe y en el mapa no va la barra de arriba, para que el mapa y los botones de emergencia tengan más espacio
+  const showTopBar = !booting && isConfigured && !!token && !['ar', 'login', 'trip', 'map', 'admin'].includes(screen);
+  const showDrawer = !booting && isConfigured && !!token && screen !== 'ar' && screen !== 'login';
 
   return (
     <View style={styles.root}>
@@ -1394,7 +1790,12 @@ export default function App() {
             <Text style={styles.toastText}>{xpToast}</Text>
           </View>
         ) : null}
-        {showTopBar ? (
+        {zarpeMusic.playing ? (
+          <Pressable onPress={zarpeMusic.stop} style={styles.musicBtn} accessibilityRole="button" accessibilityLabel="Silenciar la música">
+            <Text style={styles.musicText}>🔇 Silenciar música</Text>
+          </Pressable>
+        ) : null}
+        {showDrawer ? (
           <Drawer
             open={drawerOpen}
             onClose={() => setDrawerOpen(false)}
@@ -1416,6 +1817,7 @@ export default function App() {
         busy={busy}
         onConfirm={() => doConfirm()}
         onConfirmNewEta={confirmWithNewEta}
+        onExtend={extendEta}
         onArrive={doArrive}
         onSafe={doSafe}
         onCall137={callArmada}
@@ -1473,7 +1875,9 @@ export default function App() {
         positionText={myPos ? utmTextOf(myPos) : null}
         onCancel={() => setCatchFormOpen(false)}
         onSave={saveCatch}
+        shareCatches={share.value}
       />
+      <SpotForm draft={spotDraft} saving={spotSaving} onSave={onSpotFormSave} onCancel={() => setSpotDraft(null)} />
       <Celebration
         data={celebration && !alarmVisible && !emergency && !capsizeDetection && !sosModalVisible && !catchFormOpen ? celebration : null}
         onClose={() => setCelebration(null)}
@@ -1497,21 +1901,23 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  musicBtn: { position: 'absolute', right: 12, bottom: 96, backgroundColor: 'rgba(16,37,66,0.92)', borderRadius: 22, paddingHorizontal: 14, minHeight: 44, justifyContent: 'center', elevation: 6 },
+  musicText: { color: colors.white, fontSize: 14, fontWeight: '600' },
   root: { flex: 1, backgroundColor: colors.navy, paddingTop: RNStatusBar.currentHeight || 24 },
   content: { flex: 1, backgroundColor: colors.bg },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.navy },
-  bootText: { color: colors.white, fontSize: 26, fontWeight: '900', marginTop: 14 },
+  bootText: { color: colors.white, fontSize: 20, fontWeight: '700', marginTop: 14 },
   toast: {
     position: 'absolute',
     alignSelf: 'center',
     bottom: 110,
     backgroundColor: colors.navy,
     borderRadius: 999,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
     borderWidth: 2,
     borderColor: colors.orange,
     elevation: 10,
   },
-  toastText: { color: colors.white, fontSize: 18, fontWeight: '900' },
+  toastText: { color: colors.white, fontSize: 16, fontWeight: '700' },
 });

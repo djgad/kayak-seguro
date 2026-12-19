@@ -1,19 +1,11 @@
 // Formulario rápido "Registrar captura" (bitácora privada).
 import React, { useEffect, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { BigButton, Field } from './ui';
+import { Alert, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BigButton, Chip, Field } from './ui';
 import { colors, sizes } from '../theme';
 import { SPECIES, parseCatchForm } from '../logic';
 
-function Chip({ label, on, onPress }) {
-  return (
-    <Pressable onPress={onPress} style={[styles.chip, on && styles.chipOn]} accessibilityRole="button" accessibilityState={{ selected: on }}>
-      <Text style={[styles.chipText, on && styles.chipTextOn]}>{label}</Text>
-    </Pressable>
-  );
-}
-
-export default function CatchForm({ visible, onCancel, onSave, saving, positionText }) {
+export default function CatchForm({ visible, onCancel, onSave, saving, positionText, shareCatches }) {
   const [species, setSpecies] = useState('');
   const [other, setOther] = useState('');
   const [size, setSize] = useState('');
@@ -47,7 +39,12 @@ export default function CatchForm({ visible, onCancel, onSave, saving, positionT
         <Text style={styles.title}>Registrar captura</Text>
       </View>
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-        <Text style={styles.private}>🔒 Privado: tu bitácora no se comparte con otros kayakistas ni va en el informe de emergencia.</Text>
+        <Text style={styles.private}>
+          🔒 Tu bitácora es privada: nadie ve tus capturas ni va en el informe de emergencia.{' '}
+          {shareCatches === false
+            ? 'No compartes capturas en el mapa de pique.'
+            : 'Sólo suma +1 anónimo a su zona de ~500 m en el mapa de pique (sin nombre ni punto exacto; se apaga en Configuración).'}
+        </Text>
         <Text style={styles.label}>Especie</Text>
         <View style={styles.chips}>
           {SPECIES.map((s) => (
@@ -61,9 +58,9 @@ export default function CatchForm({ visible, onCancel, onSave, saving, positionT
           <Field label="Peso (kg, opcional)" value={weight} onChangeText={setWeight} keyboardType="decimal-pad" placeholder="1,5" style={styles.half} />
         </View>
         <Text style={styles.label}>¿Devuelto al mar?</Text>
-        <View style={styles.row}>
-          <Chip label="No, me lo quedo" on={!released} onPress={() => setReleased(false)} />
-          <Chip label="Sí, devuelto" on={released} onPress={() => setReleased(true)} />
+        <View style={styles.chips}>
+          <Chip fill label="No, me lo quedo" on={!released} onPress={() => setReleased(false)} />
+          <Chip fill label="Sí, devuelto" on={released} onPress={() => setReleased(true)} />
         </View>
         <Field label="Nota (opcional)" value={note} onChangeText={setNote} placeholder="Carnada, profundidad, lugar…" multiline />
         <Text style={styles.small}>Posición: {positionText || 'esperando GPS…'}</Text>
@@ -76,26 +73,13 @@ export default function CatchForm({ visible, onCancel, onSave, saving, positionT
 
 const styles = StyleSheet.create({
   header: { backgroundColor: colors.navy, padding: sizes.pad, paddingTop: 40 },
-  title: { color: colors.white, fontSize: 24, fontWeight: '900' },
+  title: { color: colors.white, fontSize: 19, fontWeight: '700' },
   body: { padding: sizes.pad, paddingBottom: 40, backgroundColor: colors.bg },
-  private: { fontSize: sizes.fontSmall, fontWeight: '800', color: colors.sea, marginBottom: 8 },
-  label: { fontSize: sizes.font, fontWeight: '800', color: colors.text, marginTop: 8, marginBottom: 6 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap' },
-  chip: {
-    minHeight: 52,
-    paddingHorizontal: 16,
-    borderRadius: 26,
-    borderWidth: 2,
-    borderColor: colors.navy,
-    backgroundColor: colors.white,
-    justifyContent: 'center',
-    marginRight: 8,
-    marginBottom: 8,
-  },
-  chipOn: { backgroundColor: colors.navy },
-  chipText: { fontSize: 18, fontWeight: '800', color: colors.navy },
-  chipTextOn: { color: colors.white },
-  row: { flexDirection: 'row', flexWrap: 'wrap' },
-  half: { flex: 1, minWidth: 140, marginRight: 8 },
+  private: { fontSize: sizes.fontSmall, fontWeight: '600', color: colors.sea, marginBottom: 8 },
+  label: { fontSize: sizes.font, fontWeight: '600', color: colors.text, marginTop: 8, marginBottom: 6 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 },
+  // dos campos lado a lado sin margen sobrante a la derecha (alineados con los botones de abajo)
+  row: { flexDirection: 'row', flexWrap: 'wrap', columnGap: sizes.gap },
+  half: { flex: 1, minWidth: 140 },
   small: { fontSize: sizes.fontSmall, color: colors.textSoft, marginVertical: 6 },
 });

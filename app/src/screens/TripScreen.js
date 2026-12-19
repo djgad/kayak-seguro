@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Dimensions, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, Text, View } from 'react-native';
 import { useKeepAwake } from 'expo-keep-awake';
 import KayakMap from '../components/MapView';
-import { Badge, BigButton, Card } from '../components/ui';
+import { Badge, BigButton, ButtonRow, Card } from '../components/ui';
 import { ConnectionBadge } from '../components/Alerts';
 import SosButton from '../components/SosButton';
 import WeatherCard from '../components/WeatherCard';
@@ -14,6 +14,7 @@ import { api, supabaseUrl } from '../data';
 import { formatUTM } from '../lib/utm';
 import { SENSITIVITY_LABELS } from '../capsizeLogic';
 import { catchMapData } from '../catchMarkers';
+import { buildTrackingMessage } from '../spotsLogic';
 import {
   buildWhatsAppMessage,
   countdownTarget,
@@ -69,6 +70,8 @@ export default function TripScreen({
   // v4
   onlineText,
   onReturnHome,
+  onExtend,
+  onMenu,
   emergencyHidden,
   nearbyHidden,
   onShowNearby,
@@ -76,6 +79,10 @@ export default function TripScreen({
   alarmPlaying,
   onStopAlarm,
   waPanel,
+  // v0.6
+  spots,
+  onLongPress,
+  onSpotTap,
 }) {
   useKeepAwake();
   const mapRef = useRef(null);
@@ -99,6 +106,8 @@ export default function TripScreen({
   const tConfirm = useTutorialTarget('trip.confirm', { onShow: scrollTo('confirm') });
   const tHome = useTutorialTarget('trip.returnHome', { onShow: scrollTo('home') });
   const tCatch = useTutorialTarget('trip.catch', { onShow: scrollTo('catch') });
+  const tShare = useTutorialTarget('trip.shareTrack', { onShow: scrollTo('share') });
+  const [showTrack, setShowTrack] = useState(false);
 
   useEffect(() => {
     if (mapFocus && mapRef.current) {
@@ -180,12 +189,28 @@ export default function TripScreen({
     Share.share({ message: messageText() }).catch(() => {});
   };
 
+  // v0.6: link de seguimiento para la familia (la app nunca envía sola: se abre WhatsApp/Compartir y tú presionas Enviar)
+  const trackingText = buildTrackingMessage(trip);
+  const noTrackingLink = () =>
+    Alert.alert('Compartir seguimiento', 'Este zarpe todavía no tiene link de seguimiento. Revisa tu señal y vuelve a intentarlo en un momento.');
+  const shareTracking = () => {
+    if (!trackingText) return noTrackingLink();
+    Share.share({ message: trackingText, title: 'Seguimiento Kayak Seguro' }).catch(() => {});
+    return undefined;
+  };
+  const trackingWhatsApp = (c) => {
+    if (!trackingText) return noTrackingLink();
+    Linking.openURL(whatsappUrl(c.phone, trackingText)).catch(() => Alert.alert('WhatsApp', 'No se pudo abrir WhatsApp. ¿Está instalado en este teléfono?'));
+    return undefined;
+  };
+
   const center = () => {
     setFollow(true);
     if (me && mapRef.current) mapRef.current.center(me.lat, me.lon, 15);
   };
 
-  const mapHeight = Math.round(Dimensions.get('window').height * 0.36);
+  // v0.6: con una emergencia en pantalla el mapa se achica para que los botones de emergencia se vean sin hacer scroll
+  const mapHeight = Math.round(Dimensions.get('window').height * (emergency ? 0.24 : 0.36));
 
   return (
     <View style={styles.root}>
@@ -193,9 +218,13 @@ export default function TripScreen({
         <Pressable onPress={onBack} hitSlop={10} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Ir al panel">
           <Text style={styles.backText}>‹ Panel</Text>
         </Pressable>
-        <Badge text={st.label} tone={st.tone} />
         <View style={{ flex: 1 }} />
         <ConnectionBadge connected={connected} queued={queued} />
+        {onMenu ? (
+          <Pressable onPress={onMenu} hitSlop={10} style={styles.menuBtn} accessibilityRole="button" accessibilityLabel="Abrir menú">
+            <Text style={styles.menuText}>☰</Text>
+          </Pressable>
+        ) : null}
       </View>
       {emergency && emergencyHidden ? (
         <Pressable onPress={onShowEmergency} style={styles.redBar} accessibilityRole="button" accessibilityLabel="Emergencia activa. Abrir el aviso">
@@ -230,6 +259,9 @@ export default function TripScreen({
           catchLegend={catchMap.legend}
           offlineRanges={offlineRanges}
           onUserMoved={() => setFollow(false)}
+          spots={spots}
+          onSpotTap={onSpotTap}
+          onLongPress={onLongPress}
         />
         <View style={styles.mapButtons} pointerEvents="box-none">
           <Pressable onPress={center} style={styles.mapBtn} accessibilityRole="button" accessibilityLabel="Centrar en mi posición">
@@ -264,7 +296,7 @@ export default function TripScreen({
             big
             variant="success"
             title="🧭 Volver a casa (cámara)"
-            subtitle="Línea verde hacia tu punto de zarpe en la cámara"
+            subtitle={returning || emergency ? 'Flecha y línea verde hacia tu punto de zarpe' : 'Se activa cuando marcas que vas de regreso'}
             onPress={onReturnHome}
           />
         </View>
@@ -294,10 +326,20 @@ export default function TripScreen({
         {!emergency && !returning ? (
           <BigButton big variant="success" title="Estoy bien, voy de regreso" onPress={onConfirm} loading={busy} />
         ) : null}
+        {!emergency && onExtend ? (
+          <>
+            <Text style={styles.quickLabel}>Necesito más tiempo: llego en…</Text>
+            <ButtonRow>
+              <BigButton variant="secondary" title="30 min" onPress={() => onExtend(30)} disabled={busy} />
+              <BigButton variant="secondary" title="1 hora" onPress={() => onExtend(60)} disabled={busy} />
+              <BigButton variant="secondary" title="2 horas" onPress={() => onExtend(120)} disabled={busy} />
+            </ButtonRow>
+          </>
+        ) : null}
         {!emergency ? (
           <BigButton
-            variant="secondary"
-            title="Necesito más tiempo"
+            variant="outline"
+            title="Otra hora…"
             subtitle={returning ? 'Elegir nueva hora de llegada' : 'Confirmar y elegir nueva hora de arribo'}
             onPress={onConfirmNewEta}
             disabled={busy}
@@ -334,6 +376,29 @@ export default function TripScreen({
           </Card>
         ) : null}
         <BigButton variant="outline" title="Compartir posición" onPress={sharePosition} />
+
+        <View {...tShare} onLayout={layoutY('share')}>
+          <BigButton
+            variant="secondary"
+            title="📡 Compartir seguimiento"
+            subtitle="Link para que tu familia vea tu posición y ruta"
+            onPress={() => setShowTrack((v) => !v)}
+          />
+        </View>
+        {showTrack ? (
+          <Card>
+            <Text style={styles.label}>Link de seguimiento</Text>
+            <Text style={styles.trackMsg}>{trackingText || 'Aún no hay link para este zarpe (se crea al marcar el zarpe con señal).'}</Text>
+            <Text style={styles.small}>
+              Es una página de texto con tu última posición, la hora estimada de arribo y un link a OpenStreetMap; se actualiza al recargarla. Tú eliges a quién
+              enviarlo y presionas Enviar.
+            </Text>
+            <BigButton title="Compartir…" subtitle="WhatsApp u otra app" variant="outline" onPress={shareTracking} />
+            {(contacts || []).map((c, i) => (
+              <BigButton key={`${c.phone}-${i}`} variant="whatsapp" title={`WhatsApp a ${c.name}`} subtitle={formatPhone(c.phone)} onPress={() => trackingWhatsApp(c)} />
+            ))}
+          </Card>
+        ) : null}
 
         <View style={styles.row}>
           <BigButton variant="outline" title="Ver pronóstico" onPress={refreshWeather} loading={weatherLoading} style={styles.half} />
@@ -406,11 +471,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: colors.navy,
     paddingHorizontal: 12,
-    minHeight: 60,
+    minHeight: 52,
     gap: 8,
   },
+  menuBtn: { minHeight: 48, minWidth: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.12)' },
+  menuText: { color: colors.white, fontSize: 19, fontWeight: '700' },
+  quickLabel: { fontSize: 15, fontWeight: '600', color: colors.navy, marginTop: 4, marginBottom: 6 },
   backBtn: { minHeight: 48, justifyContent: 'center', paddingRight: 6 },
-  backText: { color: colors.orange, fontSize: 20, fontWeight: '900' },
+  backText: { color: colors.orange, fontSize: 17, fontWeight: '700' },
   mapButtons: { position: 'absolute', right: 10, top: 10, alignItems: 'flex-end' },
   mapBtn: {
     minHeight: 52,
@@ -426,30 +494,31 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   mapBtnOn: { backgroundColor: colors.navy },
-  mapBtnText: { fontSize: 17, fontWeight: '900', color: colors.navy },
+  mapBtnText: { fontSize: 16, fontWeight: '700', color: colors.navy },
   mapBtnTextOn: { color: colors.white },
   body: { padding: sizes.pad, paddingBottom: 48 },
-  countdown: { borderRadius: sizes.radius, padding: 16, alignItems: 'center', marginBottom: 6, overflow: 'hidden', ...shadow },
-  cdLabel: { fontSize: sizes.font, fontWeight: '800' },
-  cdValue: { fontSize: 58, fontWeight: '900', fontVariant: ['tabular-nums'], letterSpacing: 1 },
+  countdown: { borderRadius: sizes.radius, padding: 14, alignItems: 'center', marginBottom: 6, overflow: 'hidden', ...shadow },
+  cdLabel: { fontSize: sizes.font, fontWeight: '600' },
+  cdValue: { fontSize: 52, fontWeight: '600', fontVariant: ['tabular-nums'], letterSpacing: 1 },
   cdSub: { fontSize: sizes.font, fontWeight: '700' },
-  label: { fontSize: sizes.fontSmall, fontWeight: '800', color: colors.textSoft, textTransform: 'uppercase', marginBottom: 4 },
-  utm: { fontSize: 20, fontWeight: '900', color: colors.navy },
+  label: { fontSize: 13, fontWeight: '600', color: colors.textSoft, textTransform: 'uppercase', marginBottom: 4 },
+  utm: { fontSize: 17, fontWeight: '700', color: colors.navy },
   small: { fontSize: sizes.fontSmall, color: colors.textSoft, marginTop: 4 },
-  note: { fontSize: sizes.fontSmall, color: '#8A5A00', fontWeight: '800', marginTop: 8 },
+  note: { fontSize: sizes.fontSmall, color: '#8A5A00', fontWeight: '600', marginTop: 8 },
   emergencyCard: { backgroundColor: colors.redSoft, borderColor: colors.red, borderWidth: 3 },
-  emergencyTitle: { fontSize: 26, fontWeight: '900', color: colors.red },
-  emergencyText: { fontSize: sizes.font, fontWeight: '700', color: colors.redDark, marginVertical: 6, lineHeight: 24 },
+  emergencyTitle: { fontSize: 20, fontWeight: '700', color: colors.red },
+  emergencyText: { fontSize: sizes.font, fontWeight: '700', color: colors.redDark, marginVertical: 6, lineHeight: 21 },
+  trackMsg: { fontSize: 15, color: colors.text, fontWeight: '600', lineHeight: 20, backgroundColor: colors.bg, borderRadius: 10, padding: 10, marginVertical: 4 },
   catchLine: { fontSize: sizes.font, color: colors.text, fontWeight: '600', marginVertical: 2 },
   row: { flexDirection: 'row', justifyContent: 'space-between' },
   half: { flex: 1, marginHorizontal: 3 },
   switchRow: { flexDirection: 'row', alignItems: 'center' },
-  switchTitle: { fontSize: 20, fontWeight: '900', color: colors.navy },
-  switch: { transform: [{ scaleX: 1.3 }, { scaleY: 1.3 }], marginLeft: 12 },
+  switchTitle: { fontSize: 17, fontWeight: '700', color: colors.navy },
+  switch: { transform: [{ scaleX: 1.15 }, { scaleY: 1.15 }], marginLeft: 12 },
   sensRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginTop: 8 },
   sens: {
     minHeight: 48,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     borderRadius: 24,
     borderWidth: 2,
     borderColor: colors.navy,
@@ -459,13 +528,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
   },
   sensOn: { backgroundColor: colors.navy },
-  sensText: { fontSize: 17, fontWeight: '800', color: colors.navy },
+  sensText: { fontSize: 16, fontWeight: '600', color: colors.navy },
   sensTextOn: { color: colors.white },
   sosBar: { padding: 10, backgroundColor: colors.navy },
   onlineRow: { backgroundColor: colors.navyDark, paddingHorizontal: 14, paddingVertical: 4 },
-  onlineText: { color: colors.white, fontSize: 15, fontWeight: '800' },
+  onlineText: { color: colors.white, fontSize: 15, fontWeight: '600' },
   redBar: { backgroundColor: colors.red, paddingHorizontal: 14, paddingVertical: 10, minHeight: 48, justifyContent: 'center' },
   redBarRow: { flexDirection: 'row', alignItems: 'center' },
   redBarX: { minWidth: 44, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
-  redBarText: { color: colors.white, fontSize: 16, fontWeight: '900' },
+  redBarText: { color: colors.white, fontSize: 15, fontWeight: '700' },
 });

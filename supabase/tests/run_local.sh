@@ -31,6 +31,9 @@ echo "== Cargando stub de Supabase + migración (2 veces, para probar que es ide
 "${PSQL[@]}" -f "$HERE/setup/00_supabase_stub.sql"
 "${PSQL[@]}" -f "$ROOT/supabase/migrations/0001_kayak.sql"
 "${PSQL[@]}" -f "$ROOT/supabase/migrations/0001_kayak.sql"
+echo "== 0006_email_alerts.sql (2 veces; sin pg_cron se omite sólo el agendamiento)"
+"${PSQL[@]}" -f "$ROOT/supabase/migrations/0006_email_alerts.sql"
+"${PSQL[@]}" -f "$ROOT/supabase/migrations/0006_email_alerts.sql"
 
 pass=0; fail=0; failed=()
 for f in "$HERE"/[0-9]*.sql; do
@@ -47,6 +50,13 @@ if out=$( { "${PSQL[@]}" -f "$HERE/setup/10_cron_stub.sql" && sed '/^create exte
   echo "ok   cron/check_cron.sql"; pass=$((pass+1))
 else
   echo "FAIL cron/check_cron.sql"; echo "$out" | sed 's/^/     /' | tail -n 15; fail=$((fail+1)); failed+=("cron/check_cron.sql")
+fi
+
+echo "== 0006_email_alerts.sql con pg_cron imitado (trabajo kayak-send-email)"
+if out=$( { "${PSQL[@]}" -f "$ROOT/supabase/migrations/0006_email_alerts.sql" && "${PSQL[@]}" -f "$HERE/cron/check_cron_email.sql"; } 2>&1); then
+  echo "ok   cron/check_cron_email.sql"; pass=$((pass+1))
+else
+  echo "FAIL cron/check_cron_email.sql"; echo "$out" | sed 's/^/     /' | tail -n 15; fail=$((fail+1)); failed+=("cron/check_cron_email.sql")
 fi
 
 echo "== Comparación con el servidor Node (textos WhatsApp, UTM)"

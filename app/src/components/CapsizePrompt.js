@@ -54,8 +54,8 @@ export default function CapsizePrompt({ detection, onOk, onHelp }) {
 
 const styles = StyleSheet.create({
   full: { flex: 1, backgroundColor: colors.orange },
-  scroll: { padding: 22, paddingTop: 56, paddingBottom: 40 },
-  big: { fontSize: 44, fontWeight: '900', color: colors.navy, marginBottom: 10 },
-  text: { fontSize: 20, fontWeight: '700', color: colors.navy, marginBottom: 12, lineHeight: 27 },
-  count: { fontSize: 72, fontWeight: '900', color: colors.navy, textAlign: 'center', marginVertical: 8, fontVariant: ['tabular-nums'] },
+  scroll: { padding: 16, paddingTop: 56, paddingBottom: 40 },
+  big: { fontSize: 36, fontWeight: '700', color: colors.navy, marginBottom: 10 },
+  text: { fontSize: 17, fontWeight: '700', color: colors.navy, marginBottom: 12, lineHeight: 23 },
+  count: { fontSize: 64, fontWeight: '600', color: colors.navy, textAlign: 'center', marginVertical: 6, fontVariant: ['tabular-nums'] },
 });

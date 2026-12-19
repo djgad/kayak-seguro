@@ -9,3 +9,6 @@ verify_jwt = false   # lo llama pg_cron con el encabezado x-kayak-cron-secret
 
 [functions.weather]
 verify_jwt = true    # sólo usuarios con sesión
+
+[functions.send-email]
+verify_jwt = false   # lo llama pg_cron con el encabezado x-kayak-cron-secret

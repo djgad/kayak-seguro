@@ -1,18 +1,19 @@
-// Componentes básicos: botones grandes (>= 56 dp), tarjetas, campos de texto, encabezado.
+// Componentes básicos: botones (>= 52 dp, toques >= 48 dp), tarjetas, campos de texto, encabezado.
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { colors, shadowSoft, shadow, sizes, toneColors } from '../theme';
+import { colors, shadowSoft, shadow, sizes, toneColors, type } from '../theme';
 
 const VARIANTS = {
   primary: { bg: colors.orange, fg: colors.navy, pressed: colors.orangeDark },
   secondary: { bg: colors.navy, fg: colors.white, pressed: colors.navyDark },
-  success: { bg: colors.green, fg: colors.white, pressed: '#0F5C2B' },
+  success: { bg: colors.green, fg: colors.white, pressed: colors.greenDark },
   danger: { bg: colors.red, fg: colors.white, pressed: colors.redDark },
-  outline: { bg: colors.white, fg: colors.navy, pressed: '#DCE5EF', border: colors.navy },
-  whatsapp: { bg: '#128C4A', fg: colors.white, pressed: '#0C6A37' },
+  outline: { bg: colors.white, fg: colors.navy, pressed: colors.divider, border: colors.navy },
+  whatsapp: { bg: colors.whatsapp, fg: colors.white, pressed: colors.whatsappDark },
 };
 
-export function BigButton({ title, onPress, variant = 'primary', disabled, loading, big, style, subtitle }) {
+// compact: para botones lado a lado (ButtonRow) — mismo alto, texto un poco menor para que no se corte.
+export function BigButton({ title, onPress, variant = 'primary', disabled, loading, big, style, subtitle, compact }) {
   const v = VARIANTS[variant] || VARIANTS.primary;
   return (
     <Pressable
@@ -24,20 +25,37 @@ export function BigButton({ title, onPress, variant = 'primary', disabled, loadi
       style={({ pressed }) => [
         styles.btn,
         big && styles.btnBig,
-        { backgroundColor: pressed ? v.pressed : v.bg, borderColor: v.border || 'transparent', borderWidth: v.border ? 2 : 0 },
+        compact && styles.btnCompact,
+        // todos los botones llevan borde de 2 (transparente si no es outline) para que midan exactamente lo mismo
+        { backgroundColor: pressed ? v.pressed : v.bg, borderColor: v.border || 'transparent' },
         (disabled || loading) && styles.btnDisabled,
         style,
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={v.fg} size="large" />
+        <ActivityIndicator color={v.fg} size={big ? 'large' : 'small'} />
       ) : (
         <View style={styles.btnInner}>
-          <Text style={[styles.btnText, big && styles.btnTextBig, { color: v.fg }]}>{title}</Text>
+          <Text style={[styles.btnText, big && styles.btnTextBig, compact && styles.btnTextCompact, { color: v.fg }]}>{title}</Text>
           {subtitle ? <Text style={[styles.btnSub, { color: v.fg }]}>{subtitle}</Text> : null}
         </View>
       )}
     </Pressable>
+  );
+}
+
+// v0.7: fila de botones del mismo ancho, alineados con los botones de ancho completo de arriba y abajo
+// (sin márgenes laterales propios: la separación es un gap fijo).
+export function ButtonRow({ children, style, compact = true }) {
+  return (
+    <View style={[styles.btnRow, style]}>
+      {React.Children.map(children, (child) => {
+        if (!React.isValidElement(child)) return child;
+        const extra = { style: [child.props.style, styles.btnRowItem] };
+        if (child.type === BigButton && child.props.compact === undefined) extra.compact = compact;
+        return React.cloneElement(child, extra);
+      })}
+    </View>
   );
 }
 
@@ -46,7 +64,7 @@ export function Card({ children, style, raised }) {
 }
 
 // v0.5: barra de progreso (nivel, descargas…)
-export function ProgressBar({ value, color = colors.orange, track = '#DCE5EF', height = 14, style }) {
+export function ProgressBar({ value, color = colors.orange, track = colors.divider, height = 10, style }) {
   const v = Math.max(0, Math.min(1, typeof value === 'number' && Number.isFinite(value) ? value : 0));
   return (
     <View style={[{ height, borderRadius: height / 2, backgroundColor: track, overflow: 'hidden' }, style]} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(v * 100) }}>
@@ -121,65 +139,114 @@ export function Banner({ text, tone = 'warn' }) {
   );
 }
 
+// v0.6: chip seleccionable (filtros). dot: color opcional (especie)
+// v0.7: sin márgenes propios (el contenedor usa gap); fill = opciones del mismo ancho en una fila.
+export function Chip({ label, on, onPress, dot, style, disabled, fill }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={4}
+      style={({ pressed }) => [
+        styles.chip,
+        fill && styles.chipFill,
+        on && styles.chipOn,
+        pressed && !on && { backgroundColor: colors.pressedSoft },
+        disabled && styles.btnDisabled,
+        style,
+      ]}
+      accessibilityRole="button"
+      accessibilityState={{ selected: !!on, disabled: !!disabled }}
+    >
+      {dot ? <View style={[styles.chipDot, { backgroundColor: dot }]} /> : null}
+      <Text style={[styles.chipText, fill && styles.chipTextFill, on && styles.chipTextOn]} numberOfLines={fill ? 2 : 1}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  chip: {
+    minHeight: sizes.chip,
+    paddingHorizontal: 14,
+    borderRadius: sizes.chip / 2,
+    borderWidth: 2,
+    borderColor: colors.navy,
+    backgroundColor: colors.white,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chipFill: { flexGrow: 1, flexBasis: 0, paddingHorizontal: 10 },
+  chipOn: { backgroundColor: colors.navy },
+  chipDot: { width: 14, height: 14, borderRadius: 7, marginRight: 6, borderWidth: 2, borderColor: colors.white },
+  chipText: { fontSize: 15, fontWeight: '600', color: colors.navy },
+  chipTextFill: { textAlign: 'center', flexShrink: 1 },
+  chipTextOn: { color: colors.white },
   btn: {
     minHeight: sizes.touch,
     borderRadius: sizes.radius,
-    paddingHorizontal: 18,
-    paddingVertical: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    marginVertical: 6,
+    marginVertical: 5,
+    borderWidth: 2,
   },
-  btnBig: { minHeight: 84 },
+  btnBig: { minHeight: sizes.touchBig, paddingVertical: 10 },
+  btnCompact: { paddingHorizontal: 10 },
+  btnTextCompact: { fontSize: 16 },
+  btnRow: { flexDirection: 'row', alignItems: 'stretch', gap: sizes.gap },
+  btnRowItem: { flex: 1, marginHorizontal: 0, minWidth: 0 },
   btnDisabled: { opacity: 0.5 },
   btnInner: { alignItems: 'center' },
-  btnText: { fontSize: sizes.fontBig, fontWeight: '800', textAlign: 'center' },
-  btnTextBig: { fontSize: 26 },
-  btnSub: { fontSize: sizes.fontSmall, marginTop: 2, textAlign: 'center', fontWeight: '600' },
+  btnText: { ...type.button, textAlign: 'center' },
+  btnTextBig: { ...type.buttonBig },
+  btnSub: { ...type.buttonSub, marginTop: 1, textAlign: 'center', opacity: 0.92 },
   card: {
     backgroundColor: colors.card,
-    borderRadius: 18,
+    borderRadius: 14,
     padding: sizes.pad,
-    marginVertical: 8,
+    marginVertical: 6,
     borderWidth: 1,
-    borderColor: '#DDE6EF',
+    borderColor: colors.borderSoft,
     ...shadowSoft,
   },
   cardRaised: { ...shadow, borderWidth: 0 },
-  sectionTitle: { fontSize: 15, fontWeight: '900', color: colors.textSoft, textTransform: 'uppercase', letterSpacing: 0.6, marginTop: 14, marginBottom: 4 },
-  count: { minWidth: 26, height: 26, borderRadius: 13, backgroundColor: colors.red, paddingHorizontal: 7, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: colors.white },
-  countText: { color: colors.white, fontSize: 14, fontWeight: '900' },
-  field: { marginVertical: 8 },
-  label: { fontSize: sizes.font, fontWeight: '700', color: colors.text, marginBottom: 6 },
+  sectionTitle: { ...type.overline, fontSize: 13, color: colors.textSoft, marginTop: 12, marginBottom: 6 },
+  count: { minWidth: 22, height: 22, borderRadius: 11, backgroundColor: colors.red, paddingHorizontal: 7, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: colors.white },
+  countText: { color: colors.white, fontSize: 12, fontWeight: '700' },
+  field: { marginVertical: 6 },
+  label: { fontSize: 15, fontWeight: '600', color: colors.text, marginBottom: 5 },
   input: {
     minHeight: sizes.touch,
     borderWidth: 2,
     borderColor: colors.navySoft,
     borderRadius: sizes.radius,
     paddingHorizontal: 14,
-    fontSize: 20,
+    fontSize: 16,
     color: colors.text,
     backgroundColor: colors.white,
   },
-  hint: { fontSize: sizes.fontSmall, color: colors.textSoft, marginTop: 4 },
+  hint: { ...type.small, color: colors.textSoft, marginTop: 4 },
   header: {
     backgroundColor: colors.white,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 6,
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 64,
+    minHeight: 56,
     borderBottomWidth: 1,
-    borderBottomColor: '#DDE6EF',
+    borderBottomColor: colors.borderSoft,
     ...shadowSoft,
   },
   back: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 24, backgroundColor: colors.navy, marginRight: 10 },
-  backText: { color: colors.white, fontSize: 18, fontWeight: '900' },
-  headerIcon: { fontSize: 24, marginRight: 8 },
-  headerTitle: { flex: 1, color: colors.navy, fontSize: 22, fontWeight: '900' },
-  badge: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, alignSelf: 'flex-start' },
-  badgeText: { fontSize: sizes.fontSmall, fontWeight: '800' },
-  banner: { borderWidth: 2, borderRadius: sizes.radius, padding: 14, marginVertical: 8 },
-  bannerText: { fontSize: sizes.font, fontWeight: '700' },
+  backText: { color: colors.white, fontSize: 15, fontWeight: '700' },
+  headerIcon: { fontSize: 19, marginRight: 8 },
+  headerTitle: { flex: 1, color: colors.navy, ...type.title },
+  badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, alignSelf: 'flex-start' },
+  badgeText: { fontSize: 13, fontWeight: '600' },
+  banner: { borderWidth: 1.5, borderRadius: sizes.radius, paddingHorizontal: 14, paddingVertical: 10, marginVertical: 6 },
+  bannerText: { fontSize: 15, fontWeight: '600', lineHeight: 21 },
 });

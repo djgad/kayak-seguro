@@ -36,5 +36,5 @@ const presetTs = require.resolve('@babel/preset-typescript', { paths: [path.join
     if (!/Deno\.serve\(/.test(code)) { console.error(`  ✗ ${name}: falta Deno.serve`); bad++; }
   }
   if (bad) process.exit(1);
-  console.log('  index.ts de report, weather y send-whatsapp: sintaxis e importaciones correctas');
+  console.log('  index.ts de report, weather, send-whatsapp y send-email: sintaxis e importaciones correctas');
 })();

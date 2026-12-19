@@ -48,7 +48,7 @@ export default function WeatherCard({ weather, loading, error, title = 'Viento y
           ))}
         </View>
       ) : null}
-      {error ? <Text style={[styles.small, { color: '#8A5A00', fontWeight: '800' }]}>No se pudo actualizar: {error}</Text> : null}
+      {error ? <Text style={[styles.small, { color: colors.amberText, fontWeight: '600' }]}>No se pudo actualizar: {error}</Text> : null}
       <Text style={styles.small}>
         Fuente: {weather.source === 'open-meteo' ? 'Open-Meteo' : weather.source || '—'}
         {weather.fetchedAt ? ` · actualizado ${formatClock(weather.fetchedAt)}` : ''}
@@ -58,14 +58,14 @@ export default function WeatherCard({ weather, loading, error, title = 'Viento y
 }
 
 const styles = StyleSheet.create({
-  label: { fontSize: sizes.font, fontWeight: '900', color: colors.navy, marginBottom: 8 },
+  label: { fontSize: sizes.font, fontWeight: '700', color: colors.navy, marginBottom: 8 },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
   text: { fontSize: sizes.font, color: colors.text },
-  none: { fontSize: 22, fontWeight: '900', color: colors.muted },
+  none: { fontSize: 18, fontWeight: '700', color: colors.muted },
   risk: { borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12, marginBottom: 8 },
-  riskText: { fontSize: 20, fontWeight: '900' },
-  line: { fontSize: sizes.font, color: colors.text, fontWeight: '600', marginVertical: 2, lineHeight: 24 },
+  riskText: { fontSize: 17, fontWeight: '700' },
+  line: { fontSize: sizes.font, color: colors.text, fontWeight: '600', marginVertical: 2, lineHeight: 21 },
   reasons: { marginTop: 6 },
-  reason: { fontSize: sizes.fontSmall, fontWeight: '800', marginVertical: 1 },
-  small: { fontSize: sizes.fontSmall, color: colors.textSoft, marginTop: 6, lineHeight: 21 },
+  reason: { fontSize: sizes.fontSmall, fontWeight: '600', marginVertical: 1 },
+  small: { fontSize: sizes.fontSmall, color: colors.textSoft, marginTop: 6, lineHeight: 19 },
 });

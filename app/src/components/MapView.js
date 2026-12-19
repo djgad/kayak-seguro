@@ -40,6 +40,9 @@ const MAP_CSS = `
   .pin { width: 34px; height: 34px; border-radius: 50%; border: 4px solid #fff; box-sizing: border-box;
     font: 900 14px/26px sans-serif; color: #fff; text-align: center; box-shadow: 0 0 0 2px #0B2545; }
   .pin-start { background: #157A3A; } .pin-end { background: #C1121F; }
+  .star { width: 34px; height: 34px; font: 900 26px/34px sans-serif; text-align: center; color: #F4C20D;
+    text-shadow: 0 0 2px #0B2545, 0 0 2px #0B2545, 0 0 4px #0B2545; }
+  .star-pending { opacity: 0.6; }
 `;
 
 const MAP_SCRIPT = `(function () {
@@ -50,7 +53,7 @@ const MAP_SCRIPT = `(function () {
     post({ type: 'offline' });
     return;
   }
-  var map = L.map('map', { zoomControl: true, attributionControl: true }).setView([-33.02, -71.63], 12);
+  var map = L.map('map', { zoomControl: true, attributionControl: true, tapHold: true }).setView([-33.02, -71.63], 12);
   var CFG = window.__KS_CFG || {};
   var LAYERS = CFG.layers || {};
   // Capa de teselas: si la tesela está en una zona descargada (de la misma capa), se carga el archivo local;
@@ -112,7 +115,21 @@ const MAP_SCRIPT = `(function () {
   legend.onAdd = function () { legendDiv = L.DomUtil.create('div', 'legend'); L.DomEvent.disableClickPropagation(legendDiv); return legendDiv; };
   var legendOn = false;
   var zoneCircle = null;
-  map.on('moveend', function () { var c = map.getCenter(); post({ type: 'moved', lat: c.lat, lon: c.lng, zoom: map.getZoom() }); });
+  function postMoved() {
+    var c = map.getCenter(), b = map.getBounds();
+    post({ type: 'moved', lat: c.lat, lon: c.lng, zoom: map.getZoom(),
+      bounds: { south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() } });
+  }
+  map.on('moveend', postMoved);
+  // v0.6: mantener presionado = guardar punto; tocar el mapa = cerrar la ficha de una zona
+  var lastHold = 0;
+  map.on('contextmenu', function (e) {
+    var t = Date.now(); if (t - lastHold < 900) return; lastHold = t;
+    post({ type: 'longPress', lat: e.latlng.lat, lon: e.latlng.lng });
+  });
+  map.on('click', function () { post({ type: 'mapTap' }); });
+  var zoneLayer = L.layerGroup().addTo(map);
+  var spotLayer = L.layerGroup().addTo(map);
   var meMarker = null, accCircle = null;
   var track = L.polyline([], { color: '#FF8A00', weight: 5, opacity: 0.9 }).addTo(map);
   var others = {};
@@ -199,6 +216,31 @@ const MAP_SCRIPT = `(function () {
     });
   }
 
+  // v0.6: zonas del mapa de pique (rectángulos de ~500 m, color por especie e intensidad por capturas)
+  function setZones(list) {
+    zoneLayer.clearLayers();
+    (list || []).forEach(function (z) {
+      if (typeof z.s !== 'number') return;
+      var col = safeColor(z.color);
+      var r = L.rectangle([[z.s, z.w], [z.n, z.e]], { color: z.sel ? '#0B2545' : col, weight: z.sel ? 4 : 1, opacity: 0.9,
+        fillColor: col, fillOpacity: Math.max(0.05, Math.min(0.9, Number(z.fill) || 0.3)) });
+      r.on('click', function (ev) { L.DomEvent.stopPropagation(ev); post({ type: 'zoneTap', id: z.id }); });
+      zoneLayer.addLayer(r);
+    });
+  }
+
+  // v0.6: puntos de pesca favoritos (estrellas, sólo los del dueño)
+  function setSpots(list) {
+    spotLayer.clearLayers();
+    (list || []).forEach(function (p) {
+      if (typeof p.lat !== 'number') return;
+      var m = L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html: '<div class="star' + (p.pending ? ' star-pending' : '') + '">★</div>', iconSize: [34, 34], iconAnchor: [17, 17] }), zIndexOffset: 800 });
+      m.bindTooltip(esc(p.name || 'Punto'), { permanent: true, direction: 'top', offset: [0, -14], className: 'lbl' });
+      m.on('click', function (ev) { L.DomEvent.stopPropagation(ev); post({ type: 'spotTap', id: String(p.id) }); });
+      spotLayer.addLayer(m);
+    });
+  }
+
   function fitAll() {
     var b = L.latLngBounds([]);
     track.getLatLngs().forEach(function (ll) { b.extend(ll); });
@@ -225,6 +267,8 @@ const MAP_SCRIPT = `(function () {
       if (msg.type === 'layers') { setBase(msg.base); setOverlay(msg.overlay); return; }
       if (msg.type === 'catches') { setCatches(msg.catches, msg.legend); return; }
       if (msg.type === 'pins') { setPins(msg.pins); return; }
+      if (msg.type === 'zones') { setZones(msg.zones); return; }
+      if (msg.type === 'spots') { setSpots(msg.spots); return; }
       if (msg.type === 'fitAll') { fitAll(); return; }
       if (msg.type === 'zone') { setZone(msg.zone); return; }
       if (msg.type === 'fitZone' && msg.zone) { setZone(msg.zone); programmatic = true; map.fitBounds(zoneCircle.getBounds(), { padding: [10, 10] }); setTimeout(function () { programmatic = false; }, 600); return; }
@@ -242,6 +286,7 @@ const MAP_SCRIPT = `(function () {
     } catch (e) { post({ type: 'error', message: String(e) }); }
   };
   post({ type: 'ready' });
+  postMoved();
 })();
 `;
 
@@ -324,9 +369,33 @@ function LayerSwitcher({ prefs, compact }) {
 //   catches [{lat, lon, label, sub, pending, color, short}] (privadas, sólo del dueño), catchLegend [{label, color, emoji, count}],
 //   offlineRanges [{z,xMin,xMax,yMin,yMax, layer, dir}], zone {lat, lon, radiusKm} (vista previa de descarga),
 //   pins [{lat, lon, kind: 'start'|'end', label, short}], fitKey (cambia => encuadra ruta+pines+capturas),
-//   onCenterChange({lat, lon, zoom}), showLayerButton (por defecto sí), compactLayerButton
+//   onCenterChange({lat, lon, zoom, bounds: {south, west, north, east}}), showLayerButton (por defecto sí), compactLayerButton
+//   v0.6: zones [{id, s, w, n, e, color, fill, sel}] + onZoneTap(id) (mapa de pique), spots [{id, lat, lon, name, pending}] +
+//   onSpotTap(id) (puntos favoritos), onLongPress({lat, lon}) (mantener presionado), onMapTap()
 const KayakMap = forwardRef(function KayakMap(
-  { me, track, kayakers, follow, onUserMoved, baseUrl, catches, catchLegend, offlineRanges, zone, pins, fitKey, onCenterChange, showLayerButton = true, compactLayerButton },
+  {
+    me,
+    track,
+    kayakers,
+    follow,
+    onUserMoved,
+    baseUrl,
+    catches,
+    catchLegend,
+    offlineRanges,
+    zone,
+    pins,
+    fitKey,
+    onCenterChange,
+    showLayerButton = true,
+    compactLayerButton,
+    zones,
+    onZoneTap,
+    spots,
+    onSpotTap,
+    onLongPress,
+    onMapTap,
+  },
   ref,
 ) {
   const web = useRef(null);
@@ -389,6 +458,12 @@ const KayakMap = forwardRef(function KayakMap(
     send({ type: 'pins', pins: pins || [] });
   }, [pins, send]);
   useEffect(() => {
+    send({ type: 'zones', zones: zones || [] });
+  }, [zones, send]);
+  useEffect(() => {
+    send({ type: 'spots', spots: spots || [] });
+  }, [spots, send]);
+  useEffect(() => {
     sendOffline();
   }, [sendOffline]);
   useEffect(() => {
@@ -423,15 +498,25 @@ const KayakMap = forwardRef(function KayakMap(
         send({ type: 'follow', value: !!follow });
         sendCatches();
         send({ type: 'pins', pins: pins || [] });
+        send({ type: 'zones', zones: zones || [] });
+        send({ type: 'spots', spots: spots || [] });
         if (zone) send({ type: 'zone', zone });
         if (fitKey) setTimeout(() => send({ type: 'fitAll' }), 300);
       } else if (msg.type === 'userMoved') {
         onUserMoved && onUserMoved();
       } else if (msg.type === 'moved') {
-        onCenterChange && onCenterChange({ lat: msg.lat, lon: msg.lon, zoom: msg.zoom });
+        onCenterChange && onCenterChange({ lat: msg.lat, lon: msg.lon, zoom: msg.zoom, bounds: msg.bounds || null });
+      } else if (msg.type === 'zoneTap') {
+        onZoneTap && onZoneTap(msg.id);
+      } else if (msg.type === 'spotTap') {
+        onSpotTap && onSpotTap(msg.id);
+      } else if (msg.type === 'longPress') {
+        if (onLongPress && typeof msg.lat === 'number') onLongPress({ lat: msg.lat, lon: msg.lon });
+      } else if (msg.type === 'mapTap') {
+        onMapTap && onMapTap();
       }
     },
-    [me, kayakers, follow, zone, pins, fitKey, prefs, send, sendOffline, sendCatches, syncTrack, onUserMoved, onCenterChange],
+    [me, kayakers, follow, zone, pins, zones, spots, fitKey, prefs, send, sendOffline, sendCatches, syncTrack, onUserMoved, onCenterChange, onZoneTap, onSpotTap, onLongPress, onMapTap],
   );
 
   // Con zonas descargadas la página necesita un origen file:// para poder leer las teselas locales.
@@ -484,7 +569,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     elevation: 4,
   },
-  layerBtnText: { fontSize: 16, fontWeight: '900', color: colors.navy },
+  layerBtnText: { fontSize: 15, fontWeight: '700', color: colors.navy },
   panel: {
     backgroundColor: colors.white,
     borderRadius: 12,
@@ -496,6 +581,6 @@ const styles = StyleSheet.create({
   },
   opt: { minHeight: 44, paddingHorizontal: 12, borderRadius: 8, justifyContent: 'center', marginVertical: 1 },
   optOn: { backgroundColor: colors.navy },
-  optText: { fontSize: 17, fontWeight: '800', color: colors.navy },
+  optText: { fontSize: 16, fontWeight: '600', color: colors.navy },
   optTextOn: { color: colors.white },
 });

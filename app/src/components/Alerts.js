@@ -1,7 +1,7 @@
 // Alarmas a pantalla completa: la propia ("¿Todo bien en el mar?") y la de un kayakista cercano en emergencia.
 import React, { useEffect } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, Vibration, View } from 'react-native';
-import { BigButton } from './ui';
+import { BigButton, ButtonRow } from './ui';
 import { colors } from '../theme';
 import { emergencyReasonShort, emergencyReasonText, formatClock, formatCountdown, formatDistance, nearbyEmergencyTitle } from '../logic';
 
@@ -18,7 +18,7 @@ function useLoopVibration(active, pattern) {
 // mode: 'confirm' (¿Todo bien en el mar?) | 'arrival_check' (¿Ya llegaste a tierra?) | 'emergency'
 // v4: en emergencia hay un botón grande "✕ Cerrar" abajo (sólo oculta la ventana: la emergencia sigue activa),
 // "Detener alarma" si suena la alarma del SOS y el panel de WhatsApp (waPanel).
-export function AlarmModal({ visible, mode, trip, now, onConfirm, onConfirmNewEta, onArrive, onSafe, onCall137, onHide, onSnooze, busy, alarmPlaying, onStopAlarm, waPanel, sosSession }) {
+export function AlarmModal({ visible, mode, trip, now, onConfirm, onConfirmNewEta, onExtend, onArrive, onSafe, onCall137, onHide, onSnooze, busy, alarmPlaying, onStopAlarm, waPanel, sosSession }) {
   // En un SOS la vibración la maneja src/sosAlarm.js (y se apaga con "Detener alarma")
   useLoopVibration(visible && !alarmPlaying && !(mode === 'emergency' && sosSession), ALARM_PATTERN);
   if (!trip) return null;
@@ -47,14 +47,34 @@ export function AlarmModal({ visible, mode, trip, now, onConfirm, onConfirmNewEt
           {mode === 'confirm' ? (
             <>
               <BigButton big variant="success" title="Estoy bien, voy de regreso" onPress={onConfirm} loading={busy} />
-              <BigButton variant="secondary" title="Estoy bien, necesito más tiempo" subtitle="Elegir nueva hora de arribo" onPress={onConfirmNewEta} disabled={busy} />
+              {onExtend ? (
+                <>
+                  <Text style={styles.quickLabel}>Llego en…</Text>
+                  <ButtonRow>
+                    <BigButton variant="secondary" title="30 min" onPress={() => onExtend(30)} disabled={busy} />
+                    <BigButton variant="secondary" title="1 hora" onPress={() => onExtend(60)} disabled={busy} />
+                    <BigButton variant="secondary" title="2 horas" onPress={() => onExtend(120)} disabled={busy} />
+                  </ButtonRow>
+                </>
+              ) : null}
+              <BigButton variant="outline" title="Otra hora…" subtitle="Elegir la hora exacta de arribo" onPress={onConfirmNewEta} disabled={busy} />
               <BigButton big variant="outline" title="Llegué a tierra" onPress={onArrive} disabled={busy} />
             </>
           ) : null}
           {arrival ? (
             <>
               <BigButton big variant="success" title="Llegué a tierra" onPress={onArrive} loading={busy} />
-              <BigButton variant="secondary" title="Necesito más tiempo" subtitle="Elegir nueva hora de arribo" onPress={onConfirmNewEta} disabled={busy} />
+              {onExtend ? (
+                <>
+                  <Text style={styles.quickLabel}>Llego en…</Text>
+                  <ButtonRow>
+                    <BigButton variant="secondary" title="30 min" onPress={() => onExtend(30)} disabled={busy} />
+                    <BigButton variant="secondary" title="1 hora" onPress={() => onExtend(60)} disabled={busy} />
+                    <BigButton variant="secondary" title="2 horas" onPress={() => onExtend(120)} disabled={busy} />
+                  </ButtonRow>
+                </>
+              ) : null}
+              <BigButton variant="outline" title="Otra hora…" subtitle="Elegir la hora exacta de llegada" onPress={onConfirmNewEta} disabled={busy} />
               <BigButton variant="outline" title="Todavía no llego" subtitle="Recordarme en 5 minutos" onPress={onSnooze} disabled={busy} />
             </>
           ) : null}
@@ -138,11 +158,13 @@ export function EmergencyModal({ alert, onShowMap, onShowReport, onDismiss, onHi
 }
 
 export function ConnectionBadge({ connected, queued }) {
+  // v0.6: sólo aparece cuando NO hay internet (con conexión no muestra nada)
+  if (connected && !(queued > 0)) return null;
   return (
     <View style={[styles.conn, { backgroundColor: connected ? colors.greenSoft : colors.amberSoft }]}>
       <View style={[styles.dot, { backgroundColor: connected ? colors.green : colors.amber }]} />
       <Text style={[styles.connText, { color: connected ? colors.green : '#8A5A00' }]}>
-        {connected ? 'Conectado' : 'Sin conexión — guardando puntos'}
+        {connected ? 'Enviando puntos guardados' : 'Sin internet: tus posiciones se guardan y se envían después'}
         {queued > 0 ? ` (${queued} pendientes)` : ''}
       </Text>
     </View>
@@ -151,20 +173,21 @@ export function ConnectionBadge({ connected, queued }) {
 
 const styles = StyleSheet.create({
   full: { flex: 1 },
-  scroll: { padding: 22, paddingTop: 56, paddingBottom: 40 },
-  big: { fontSize: 34, fontWeight: '900', color: colors.navy, marginBottom: 14 },
-  tag: { fontSize: 16, fontWeight: '900', letterSpacing: 1, marginBottom: 8 },
-  text: { fontSize: 20, fontWeight: '600', color: colors.navy, marginBottom: 14, lineHeight: 27 },
-  countdown: { fontSize: 30, fontWeight: '900', color: colors.navy, marginBottom: 18, fontVariant: ['tabular-nums'] },
+  scroll: { padding: 16, paddingTop: 56, paddingBottom: 40 },
+  big: { fontSize: 28, fontWeight: '800', color: colors.navy, marginBottom: 12 },
+  tag: { fontSize: 15, fontWeight: '700', letterSpacing: 1, marginBottom: 8 },
+  text: { fontSize: 17, fontWeight: '500', color: colors.navy, marginBottom: 12, lineHeight: 24 },
+  quickLabel: { fontSize: 15, fontWeight: '600', color: colors.navy, marginTop: 6, marginBottom: 6 },
+  countdown: { fontSize: 30, fontWeight: '600', color: colors.navy, marginBottom: 14, fontVariant: ['tabular-nums'] },
   light: { color: colors.white },
-  small: { fontSize: 16, marginTop: 14, fontWeight: '600' },
-  box: { backgroundColor: colors.white, borderRadius: 14, padding: 16, marginBottom: 14 },
-  boxLabel: { fontSize: 15, fontWeight: '800', color: colors.textSoft },
-  boxValue: { fontSize: 20, fontWeight: '900', color: colors.navy, marginTop: 4 },
-  boxSmall: { fontSize: 15, color: colors.textSoft, marginTop: 4 },
-  boxDistance: { fontSize: 22, fontWeight: '900', color: colors.red, marginTop: 8 },
+  small: { fontSize: 14, marginTop: 12, fontWeight: '500' },
+  box: { backgroundColor: colors.white, borderRadius: 14, padding: 14, marginBottom: 14 },
+  boxLabel: { fontSize: 14, fontWeight: '600', color: colors.textSoft },
+  boxValue: { fontSize: 17, fontWeight: '700', color: colors.navy, marginTop: 4 },
+  boxSmall: { fontSize: 14, color: colors.textSoft, marginTop: 4 },
+  boxDistance: { fontSize: 18, fontWeight: '700', color: colors.red, marginTop: 8 },
   close: {
-    minHeight: 76,
+    minHeight: 64,
     borderRadius: 16,
     borderWidth: 3,
     borderColor: colors.white,
@@ -174,9 +197,9 @@ const styles = StyleSheet.create({
     marginTop: 18,
     paddingVertical: 8,
   },
-  closeText: { color: colors.white, fontSize: 28, fontWeight: '900' },
-  closeSub: { color: colors.white, fontSize: 15, fontWeight: '700' },
-  conn: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, alignSelf: 'flex-start' },
-  dot: { width: 12, height: 12, borderRadius: 6, marginRight: 8 },
-  connText: { fontSize: 15, fontWeight: '800' },
+  closeText: { color: colors.white, fontSize: 22, fontWeight: '700' },
+  closeSub: { color: colors.white, fontSize: 14, fontWeight: '600' },
+  conn: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, alignSelf: 'flex-start' },
+  dot: { width: 10, height: 10, borderRadius: 5, marginRight: 6 },
+  connText: { fontSize: 13, fontWeight: '600' },
 });

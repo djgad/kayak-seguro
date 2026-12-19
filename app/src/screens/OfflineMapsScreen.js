@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import KayakMap from '../components/MapView';
-import { Banner, BigButton, Card, Header } from '../components/ui';
+import { Banner, BigButton, Card, Chip, Header } from '../components/ui';
 import { colors, sizes } from '../theme';
 import { getCurrentPosition } from '../location';
 import { deleteZone, downloadZone, rangesOfZones, tileConfig, zoneLayer } from '../tiles';
@@ -12,20 +12,6 @@ import { MAP_LAYERS, formatBytes, formatClockDay, formatLatLon, layerById, planT
 import { currentMapPrefs, updateMapPrefs } from '../mapPrefs';
 
 const RADII = [3, 5, 10];
-
-function Chip({ label, on, onPress, disabled }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      style={[styles.chip, on && styles.chipOn, disabled && { opacity: 0.5 }]}
-      accessibilityRole="button"
-      accessibilityState={{ selected: on }}
-    >
-      <Text style={[styles.chipText, on && styles.chipTextOn]}>{label}</Text>
-    </Pressable>
-  );
-}
 
 export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack }) {
   const mapRef = useRef(null);
@@ -153,8 +139,8 @@ export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack
         <Card>
           <Text style={styles.label}>Centro de la zona</Text>
           <View style={styles.row}>
-            <Chip label="Mi posición" on={!useMap} onPress={() => setUseMap(false)} disabled={downloading} />
-            <Chip label="Centro del mapa (+)" on={useMap} onPress={() => setUseMap(true)} disabled={downloading} />
+            <Chip fill label="Mi posición" on={!useMap} onPress={() => setUseMap(false)} disabled={downloading} />
+            <Chip fill label="Centro del mapa (+)" on={useMap} onPress={() => setUseMap(true)} disabled={downloading} />
           </View>
           {center ? (
             <>
@@ -169,6 +155,8 @@ export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack
             {MAP_LAYERS.map((l) => (
               <Chip
                 key={l.id}
+                fill
+                style={styles.gridItem}
                 label={l.label}
                 on={layer === l.id}
                 disabled={downloading}
@@ -183,7 +171,7 @@ export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack
           <Text style={[styles.label, { marginTop: 10 }]}>Radio</Text>
           <View style={styles.row}>
             {RADII.map((r) => (
-              <Chip key={r} label={`${r} km`} on={radius === r} onPress={() => setRadius(r)} disabled={downloading} />
+              <Chip key={r} fill label={`${r} km`} on={radius === r} onPress={() => setRadius(r)} disabled={downloading} />
             ))}
           </View>
           {plan ? (
@@ -207,7 +195,7 @@ export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack
             <BigButton big variant="secondary" title="Descargar esta zona" onPress={start} disabled={!plan} />
           )}
           {result ? (
-            <Text style={[styles.small, { fontWeight: '800', color: result.failed ? '#8A5A00' : colors.green }]}>
+            <Text style={[styles.small, { fontWeight: '600', color: result.failed ? colors.amberText : colors.green }]}>
               {result.blocked
                 ? `El servidor de mapas rechazó la descarga (error ${result.blocked}). Se guardó lo que alcanzó a bajar.`
                 : result.cancelled
@@ -249,30 +237,18 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   mapBox: { height: 230 },
   cross: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
-  crossText: { fontSize: 34, fontWeight: '900', color: colors.navy },
+  crossText: { fontSize: 26, fontWeight: '700', color: colors.navy },
   body: { padding: sizes.pad, paddingBottom: 48 },
-  label: { fontSize: sizes.font, fontWeight: '900', color: colors.navy, marginBottom: 6 },
-  value: { fontSize: 19, fontWeight: '900', color: colors.navy, marginTop: 6 },
-  small: { fontSize: sizes.fontSmall, color: colors.textSoft, marginTop: 4, lineHeight: 21 },
-  estimate: { fontSize: 18, fontWeight: '800', color: colors.navy, marginTop: 10, lineHeight: 25 },
-  row: { flexDirection: 'row', flexWrap: 'wrap' },
-  chip: {
-    minHeight: 52,
-    paddingHorizontal: 16,
-    borderRadius: 26,
-    borderWidth: 2,
-    borderColor: colors.navy,
-    backgroundColor: colors.white,
-    justifyContent: 'center',
-    marginRight: 8,
-    marginBottom: 8,
-  },
-  chipOn: { backgroundColor: colors.navy },
-  chipText: { fontSize: 18, fontWeight: '800', color: colors.navy },
-  chipTextOn: { color: colors.white },
-  bar: { height: 18, borderRadius: 9, backgroundColor: '#DCE5EF', overflow: 'hidden' },
+  label: { fontSize: sizes.font, fontWeight: '700', color: colors.navy, marginBottom: 6 },
+  value: { fontSize: 17, fontWeight: '700', color: colors.navy, marginTop: 6 },
+  small: { fontSize: sizes.fontSmall, color: colors.textSoft, marginTop: 4, lineHeight: 19 },
+  estimate: { fontSize: 16, fontWeight: '600', color: colors.navy, marginTop: 10, lineHeight: 22 },
+  // opciones del mismo ancho (2 o 3 por fila; las 4 capas en una grilla de 2 x 2)
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 },
+  gridItem: { flexBasis: '45%' },
+  bar: { height: 18, borderRadius: 9, backgroundColor: colors.divider, overflow: 'hidden' },
   barFill: { height: 18, backgroundColor: colors.sea },
   zone: { flexDirection: 'row', alignItems: 'center', borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 8 },
-  zoneTitle: { fontSize: 17, fontWeight: '800', color: colors.navy },
+  zoneTitle: { fontSize: 16, fontWeight: '600', color: colors.navy },
   del: { minWidth: 100, marginLeft: 8 },
 });

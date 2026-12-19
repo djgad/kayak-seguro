@@ -12,6 +12,7 @@ import * as F from '../functions/_shared/format.mjs';
 import * as R from '../functions/_shared/report.mjs';
 import * as W from '../functions/_shared/weather.mjs';
 import * as WA from '../functions/_shared/whatsapp.mjs';
+import * as EM from '../functions/_shared/email.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -205,4 +206,69 @@ test('whatsapp: handler sólo con el secreto de cron', async () => {
   assert.equal(r.status, 200);
   assert.deepEqual(await r.json(), { processed: 0 });
   assert.equal((await WA.createSendHandler({ secret: '', run: async () => ({}) })(new Request('http://x', { method: 'POST', headers: { 'x-kayak-cron-secret': '' } }))).status, 401);
+});
+
+// ---------- Correo (Resend) ----------
+const EROW = { id: 7, trip_id: TRIP_ID, kind: 'emergency', reason: 'sos', to_name: 'María', to_email: 'maria@example.cl', attempts: 1,
+  subject: 'ALERTA SOS: Ana pide ayuda en el mar — Kayak Seguro',
+  body: 'ALERTA <b>\n\nVer en Google Maps: https://maps.google.com/?q=-33.047200,-71.612700\nInforme: https://x.supabase.co/functions/v1/report?trip=1&k=2.' };
+
+test('email: config, HTML seguro con links y GPX adjunto en base64', () => {
+  assert.deepEqual(EM.emailConfigFromEnv(() => undefined), { apiKey: '', from: 'Kayak Seguro <onboarding@resend.dev>', replyTo: '' });
+  assert.equal(EM.emailConfigFromEnv((k) => ({ EMAIL_FROM: 'Alertas <alertas@mi.cl>' }[k])).from, 'Alertas <alertas@mi.cl>');
+  const html = EM.textToHtml(EROW.body);
+  assert.ok(html.includes('ALERTA &lt;b&gt;'), 'escapa HTML');
+  assert.ok(html.includes('<a href="https://maps.google.com/?q=-33.047200,-71.612700">'), 'link de mapa');
+  assert.ok(html.includes('<a href="https://x.supabase.co/functions/v1/report?trip=1&amp;k=2">https://x.supabase.co/functions/v1/report?trip=1&amp;k=2</a>.'), 'sin el punto final en el link');
+  assert.equal(EM.gpxAttachment({ track: [] }), null);
+  const trip = sampleTrip();
+  const a = EM.gpxAttachment(trip);
+  assert.equal(a.filename, `ruta-kayak-${trip.departedAt.slice(0, 10)}.gpx`);
+  assert.equal(Buffer.from(a.content, 'base64').toString('utf8'), R.renderGpx(trip), 'GPX idéntico al del informe (UTF-8)');
+  const p = EM.buildResendPayload(EROW, { from: 'K <k@x.cl>', replyTo: 'yo@x.cl' }, a);
+  assert.deepEqual(p.to, ['maria@example.cl']);
+  assert.equal(p.reply_to, 'yo@x.cl');
+  assert.ok(p.text.endsWith(`Se adjunta la ruta completa en GPX (${a.filename}).`));
+  assert.equal(p.attachments.length, 1);
+  assert.equal(EM.buildResendPayload(EROW, { from: 'K <k@x.cl>' }, null).attachments, undefined);
+});
+
+test('email: sin RESEND_API_KEY no toma filas; con clave envía, reintenta y marca fallidos', async () => {
+  let claimed = false;
+  const none = await EM.processEmailOutbox({ claim: async () => { claimed = true; return []; }, finish: async () => {}, cfg: EM.emailConfigFromEnv(() => undefined) });
+  assert.deepEqual(none, { configured: false });
+  assert.equal(claimed, false);
+  const finished = [];
+  const finish = async (id, patch) => finished.push([id, patch.status, patch.provider_id || patch.error || null]);
+  const posted = [];
+  let loads = 0;
+  const fetchImpl = async (url, init) => {
+    posted.push([url, init.headers.Authorization, JSON.parse(init.body)]);
+    if (posted.length === 1) return new Response(JSON.stringify({ id: 'em_1' }), { status: 200 });
+    if (posted.length === 2) return new Response('upstream', { status: 503 });
+    if (posted.length === 3) return new Response(JSON.stringify({ message: 'Invalid `to` field' }), { status: 422 });
+    return new Response('upstream', { status: 500 });
+  };
+  const rows = [EROW, { ...EROW, id: 8 }, { ...EROW, id: 9, kind: 'safe' }, { ...EROW, id: 10, kind: 'safe', attempts: 3 }];
+  const out = await EM.processEmailOutbox({
+    claim: async () => rows, finish, fetchImpl, cfg: EM.emailConfigFromEnv((k) => ({ RESEND_API_KEY: 're_123' }[k])),
+    loadTrip: async () => { loads++; return sampleTrip(); },
+  });
+  assert.deepEqual(out, { configured: true, processed: 4, sent: 1, failed: 2, retry: 1 });
+  assert.equal(posted[0][0], 'https://api.resend.com/emails');
+  assert.equal(posted[0][1], 'Bearer re_123');
+  assert.equal(posted[0][2].attachments[0].content_type, 'application/gpx+xml', 'emergencia con GPX');
+  assert.equal(posted[2][2].attachments, undefined, 'falsa alarma sin GPX');
+  assert.equal(loads, 1, 'GPX armado una vez por zarpe');
+  assert.deepEqual(finished, [
+    [7, 'sent', 'em_1'],
+    [8, 'pending', 'Resend respondió 503: upstream'],
+    [9, 'failed', 'Resend respondió 422: Invalid `to` field'],
+    [10, 'failed', 'Resend respondió 500: upstream'],
+  ]);
+  // si el GPX falla, el correo sale igual
+  finished.length = 0;
+  await EM.processEmailOutbox({ claim: async () => [EROW], finish, cfg: { apiKey: 'k', from: 'f' },
+    loadTrip: async () => { throw new Error('rpc caída'); }, fetchImpl: async () => new Response('{"id":"em_2"}', { status: 200 }) });
+  assert.deepEqual(finished, [[7, 'sent', 'em_2']]);
 });

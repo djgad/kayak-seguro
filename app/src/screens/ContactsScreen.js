@@ -1,10 +1,12 @@
-// Contactos de emergencia: nombre + WhatsApp. Se guardan con PUT /api/me/contacts.
+// Contactos de emergencia: nombre + WhatsApp (también SMS automático) + correo opcional. Se guardan con set_contacts.
 import React, { useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { BigButton, Card, Field, Header } from '../components/ui';
+import { BigButton, ButtonRow, Card, Field, Header } from '../components/ui';
 import { colors, sizes } from '../theme';
 import { api } from '../data';
 import { formatPhone, normalizePhone } from '../logic';
+import { normalizeEmail } from '../contactLogic';
+import { prepareSmsAlerts } from '../smsAlert';
 
 const MAX_CONTACTS = 5;
 
@@ -13,6 +15,7 @@ export default function ContactsScreen({ contacts: initial, onBack, onSaved }) {
   const [editing, setEditing] = useState(null); // índice o 'new'
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
 
   const persist = async (list) => {
@@ -22,6 +25,8 @@ export default function ContactsScreen({ contacts: initial, onBack, onSaved }) {
       const saved = (r && r.contacts) || list;
       setContacts(saved);
       onSaved && onSaved(saved);
+      // v0.7: pide (una vez) el permiso para el SMS automático de emergencia
+      if (saved.length) prepareSmsAlerts().catch(() => {});
       return true;
     } catch (e) {
       Alert.alert('No se pudo guardar', e.message);
@@ -36,9 +41,11 @@ export default function ContactsScreen({ contacts: initial, onBack, onSaved }) {
     if (idx === 'new') {
       setName('');
       setPhone('');
+      setEmail('');
     } else {
       setName(contacts[idx].name);
       setPhone(formatPhone(contacts[idx].phone));
+      setEmail(contacts[idx].email || '');
     }
   };
 
@@ -52,7 +59,13 @@ export default function ContactsScreen({ contacts: initial, onBack, onSaved }) {
       Alert.alert('Teléfono', p.error);
       return;
     }
+    const em = normalizeEmail(email);
+    if (!em.ok) {
+      Alert.alert('Correo', em.error);
+      return;
+    }
     const entry = { name: name.trim(), phone: p.phone };
+    if (em.email) entry.email = em.email;
     const list = editing === 'new' ? [...contacts, entry] : contacts.map((c, i) => (i === editing ? entry : c));
     if (await persist(list)) setEditing(null);
   };
@@ -69,7 +82,7 @@ export default function ContactsScreen({ contacts: initial, onBack, onSaved }) {
       <Header title="Contactos de emergencia" onBack={onBack} />
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <Text style={styles.p}>
-          Si no confirmas tu regreso a la hora estimada de arribo, cada contacto recibe un WhatsApp con tu última posición en UTM y el link a tu ruta completa.
+          Si activas SOS o no confirmas tu regreso a la hora estimada de arribo, cada contacto recibe un SMS automático desde tu teléfono y un WhatsApp con tu última posición en UTM y el link a tu ruta completa. Si le agregas un correo, también recibe un correo con la ruta.
         </Text>
 
         {contacts.map((c, i) =>
@@ -77,10 +90,11 @@ export default function ContactsScreen({ contacts: initial, onBack, onSaved }) {
             <Card key={`${c.phone}-${i}`}>
               <Text style={styles.name}>{c.name}</Text>
               <Text style={styles.phone}>{formatPhone(c.phone)}</Text>
-              <View style={styles.row}>
-                <BigButton title="Editar" variant="secondary" onPress={() => startEdit(i)} style={styles.half} disabled={busy || editing !== null} />
-                <BigButton title="Eliminar" variant="danger" onPress={() => remove(i)} style={styles.half} disabled={busy || editing !== null} />
-              </View>
+              {c.email ? <Text style={styles.email}>{c.email}</Text> : null}
+              <ButtonRow>
+                <BigButton title="Editar" variant="secondary" onPress={() => startEdit(i)} disabled={busy || editing !== null} />
+                <BigButton title="Eliminar" variant="danger" onPress={() => remove(i)} disabled={busy || editing !== null} />
+              </ButtonRow>
             </Card>
           ),
         )}
@@ -96,6 +110,16 @@ export default function ContactsScreen({ contacts: initial, onBack, onSaved }) {
               placeholder="9 1234 5678"
               keyboardType="phone-pad"
               hint="Móviles chilenos: 9 1234 5678 (se agrega +56). Otros países: con + y código de país."
+            />
+            <Field
+              label="Correo (opcional)"
+              value={email}
+              onChangeText={setEmail}
+              placeholder="nombre@gmail.com"
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              hint="Recibe un correo con tu posición y la ruta completa si hay una emergencia."
             />
             <BigButton title="Guardar contacto" onPress={saveEdit} loading={busy} />
             <BigButton title="Cancelar" variant="outline" onPress={() => setEditing(null)} disabled={busy} />
@@ -113,11 +137,10 @@ export default function ContactsScreen({ contacts: initial, onBack, onSaved }) {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   body: { padding: sizes.pad, paddingBottom: 40 },
-  p: { fontSize: sizes.font, color: colors.textSoft, lineHeight: 25, marginBottom: 8 },
-  name: { fontSize: sizes.fontBig, fontWeight: '900', color: colors.navy },
+  p: { fontSize: sizes.font, color: colors.textSoft, lineHeight: 22, marginBottom: 8 },
+  name: { fontSize: sizes.fontBig, fontWeight: '700', color: colors.navy },
   phone: { fontSize: sizes.font, color: colors.text, marginTop: 2, marginBottom: 6 },
-  row: { flexDirection: 'row' },
-  half: { flex: 1, marginHorizontal: 4 },
+  email: { fontSize: sizes.fontSmall, color: colors.textSoft, marginTop: -4, marginBottom: 6 },
   editCard: { borderColor: colors.orange, borderWidth: 2 },
-  editTitle: { fontSize: sizes.fontBig, fontWeight: '900', color: colors.navy },
+  editTitle: { fontSize: sizes.fontBig, fontWeight: '700', color: colors.navy },
 });

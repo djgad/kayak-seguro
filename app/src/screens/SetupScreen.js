@@ -29,9 +29,9 @@ export default function SetupScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   body: { padding: sizes.pad, paddingTop: 24, paddingBottom: 40 },
-  hero: { backgroundColor: colors.navy, borderRadius: 18, padding: 22, marginBottom: 16, alignItems: 'center' },
-  logo: { fontSize: 48 },
-  title: { fontSize: 34, fontWeight: '900', color: colors.white, marginTop: 4 },
-  h: { fontSize: sizes.fontBig, fontWeight: '900', color: colors.navy, marginBottom: 8 },
-  p: { fontSize: sizes.font, color: colors.text, lineHeight: 25, marginBottom: 10 },
+  hero: { backgroundColor: colors.navy, borderRadius: 14, padding: 16, marginBottom: 16, alignItems: 'center' },
+  logo: { fontSize: 38 },
+  title: { fontSize: 26, fontWeight: '700', color: colors.white, marginTop: 4 },
+  h: { fontSize: sizes.fontBig, fontWeight: '700', color: colors.navy, marginBottom: 8 },
+  p: { fontSize: sizes.font, color: colors.text, lineHeight: 22, marginBottom: 10 },
 });

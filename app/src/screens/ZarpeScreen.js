@@ -215,12 +215,12 @@ export default function ZarpeScreen({ contacts, onBack, onStarted }) {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   body: { padding: sizes.pad, paddingBottom: 40 },
-  label: { fontSize: sizes.font, fontWeight: '900', color: colors.navy, marginBottom: 8 },
-  value: { fontSize: 20, fontWeight: '900', color: colors.navy },
-  eta: { fontSize: 40, fontWeight: '900', color: colors.navy, fontVariant: ['tabular-nums'] },
+  label: { fontSize: sizes.font, fontWeight: '700', color: colors.navy, marginBottom: 8 },
+  value: { fontSize: 17, fontWeight: '700', color: colors.navy },
+  eta: { fontSize: 32, fontWeight: '700', color: colors.navy, fontVariant: ['tabular-nums'] },
   text: { fontSize: sizes.font, color: colors.text },
-  small: { fontSize: sizes.fontSmall, color: colors.textSoft, marginTop: 4, lineHeight: 21 },
-  rowCenter: { flexDirection: 'row', alignItems: 'center', minHeight: 56 },
+  small: { fontSize: sizes.fontSmall, color: colors.textSoft, marginTop: 4, lineHeight: 19 },
+  rowCenter: { flexDirection: 'row', alignItems: 'center', minHeight: 52 },
   attention: { borderColor: colors.orange, borderWidth: 3 },
-  reminder: { fontSize: sizes.fontSmall, fontWeight: '800', color: colors.navy, marginVertical: 8, lineHeight: 21 },
+  reminder: { fontSize: sizes.fontSmall, fontWeight: '600', color: colors.navy, marginVertical: 6, lineHeight: 19 },
 });

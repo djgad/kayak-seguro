@@ -13,6 +13,8 @@ Ya no hace falta dejar un PC encendido con el servidor Node.
 |---|---|
 | `migrations/0001_kayak.sql` | Tablas, seguridad (RLS), funciones RPC, textos de los avisos y el vigilante. Se puede ejecutar más de una vez. |
 | `migrations/0002_cron.sql` | Agenda el vigilante cada 30 s (pg_cron) y, sólo en modo WhatsApp real, la llamada a `send-whatsapp` (pg_net). Va aparte porque necesita extensiones que la base local de pruebas no tiene. |
+| `migrations/0006_email_alerts.sql` | Correo opcional en los contactos y aviso por **correo** (Resend) en emergencia / a salvo / llegada: tabla `email_outbox`, `settings.email_mode` y trabajo pg_cron `kayak-send-email`. Ver `EMAIL_SETUP.md`. |
+| `functions/send-email/` | Envía por Resend los correos pendientes (con la ruta GPX adjunta). Sólo con `email_mode = 'resend'` y `RESEND_API_KEY`. |
 | `functions/report/` | Informe público del zarpe (link que reciben los contactos): texto, `&format=html` (página con mapa) y `&format=gpx`. |
 | `functions/weather/` | Viento y oleaje desde Open-Meteo (sin clave), mismos umbrales y textos que el servidor. Requiere sesión. |
 | `functions/send-whatsapp/` | Envía por WhatsApp Business Cloud API los mensajes pendientes. Sólo se usa en modo `cloud`. |

@@ -17,7 +17,10 @@ import {
 import { createWeather } from './weatherLogic';
 import { CHAT_RADIUS_KM, base64ToBytes, walkiePath } from './chatLogic';
 import { parseAdminLive, parseIsAdmin } from './adminLogic';
+import { rowToSpot, spotToRow } from './spotsLogic';
 import * as FS from 'expo-file-system/legacy';
+import { mergeContactEmails, toContactPayload } from './contactLogic';
+import { getContactsCache, setContactsCache } from './storage';
 
 export { ApiError, isConfigured, supabaseUrl };
 
@@ -213,10 +216,16 @@ const fix = (t) => fixTrip(t, supabaseUrl);
 export const api = {
   async me() {
     const r = await rpc('kayak_me');
-    return { user: r.user, contacts: r.contacts || [], activeTrip: fix(r.activeTrip) };
+    // v0.7: correo opcional; si Supabase aún no tiene contacts.email (0006) se usa el que recuerda el teléfono
+    const contacts = mergeContactEmails(r.contacts || [], await getContactsCache().catch(() => []));
+    setContactsCache(contacts).catch(() => {});
+    return { user: r.user, contacts, activeTrip: fix(r.activeTrip) };
   },
   async saveContacts(contacts) {
-    return { contacts: (await rpc('set_contacts', { p_contacts: contacts })) || [] };
+    const saved = (await rpc('set_contacts', { p_contacts: toContactPayload(contacts) })) || [];
+    const merged = mergeContactEmails(saved, contacts);
+    setContactsCache(merged).catch(() => {});
+    return { contacts: merged };
   },
   async startTrip(eta, lat, lon, weatherObj) {
     const args = { p_eta: eta, p_lat: typeof lat === 'number' ? lat : null, p_lon: typeof lon === 'number' ? lon : null };
@@ -332,6 +341,52 @@ export const api = {
   // Sin permiso: ApiError 403 (PT403)
   async adminLive() {
     return parseAdminLive(await rpc('admin_live'));
+  },
+
+  // ---------- v0.6: mapa de pique (zonas anónimas) y puntos de pesca favoritos ----------
+  // q: { minLat, minLon, maxLat, maxLon } (máx. 2° por lado). Filas: { cell_lat, cell_lon, species, catches,
+  // fishers, hours[24], best_hour, last_at }. Si la migración 0005 aún no está, falla con PGRST202 (ver isNotLiveError).
+  catchZones: (q, { species = null, days = 30, minCount = 2 } = {}) =>
+    rpc('catch_zones', {
+      p_min_lat: q.minLat,
+      p_min_lon: q.minLon,
+      p_max_lat: q.maxLat,
+      p_max_lon: q.maxLon,
+      p_species: species || null,
+      p_days: days,
+      p_min_count: minCount,
+    }),
+  // profiles.share_catches (true por defecto)
+  async getShareCatches() {
+    const uid = await currentUserId();
+    const row = await run(supabase.from('profiles').select('share_catches').eq('id', uid).maybeSingle());
+    return !row || row.share_catches !== false;
+  },
+  async setShareCatches(value) {
+    const uid = await currentUserId();
+    const rows = await run(supabase.from('profiles').update({ share_catches: !!value }).eq('id', uid).select('share_catches'));
+    if (!rows || !rows.length) throw new ApiError('No se pudo guardar la preferencia (perfil no encontrado).', 400);
+    return rows[0].share_catches !== false;
+  },
+  async listSpots() {
+    const rows = await run(supabase.from('fishing_spots').select('id, name, lat, lon, note, created_at').order('created_at', { ascending: false }).limit(500));
+    return (rows || []).map(rowToSpot).filter(Boolean);
+  },
+  async addSpot(data) {
+    const saved = await run(supabase.from('fishing_spots').insert(spotToRow(data)).select('id, name, lat, lon, note, created_at').single());
+    return rowToSpot(saved);
+  },
+  async updateSpot(id, patch) {
+    const p = {};
+    if (patch.name !== undefined) p.name = patch.name;
+    if (patch.note !== undefined) p.note = patch.note || null;
+    const rows = await run(supabase.from('fishing_spots').update(p).eq('id', id).select('id, name, lat, lon, note, created_at'));
+    if (!rows || !rows.length) throw new ApiError('Ese punto ya no existe.', 410);
+    return rowToSpot(rows[0]);
+  },
+  async deleteSpot(id) {
+    await run(supabase.from('fishing_spots').delete().eq('id', id));
+    return { ok: true };
   },
 };
 

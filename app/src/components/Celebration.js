@@ -113,15 +113,15 @@ export default function Celebration({ data, onClose }) {
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(3,10,22,0.78)', alignItems: 'center', justifyContent: 'center', padding: 18 },
-  card: { width: '100%', maxWidth: 420, backgroundColor: colors.white, borderRadius: 24, padding: 20, alignItems: 'center', ...shadow, elevation: 14 },
-  party: { fontSize: 44 },
-  title: { fontSize: 28, fontWeight: '900', color: colors.navy, textAlign: 'center' },
-  rank: { fontSize: 20, fontWeight: '900', color: colors.orangeDark, marginTop: 4, textAlign: 'center' },
-  points: { fontSize: 17, fontWeight: '800', color: colors.green, marginTop: 6 },
-  medals: { paddingVertical: 14, gap: 12, alignItems: 'flex-start' },
+  backdrop: { flex: 1, backgroundColor: 'rgba(3,10,22,0.78)', alignItems: 'center', justifyContent: 'center', padding: 14 },
+  card: { width: '100%', maxWidth: 420, backgroundColor: colors.white, borderRadius: 24, padding: 16, alignItems: 'center', ...shadow, elevation: 14 },
+  party: { fontSize: 36 },
+  title: { fontSize: 22, fontWeight: '700', color: colors.navy, textAlign: 'center' },
+  rank: { fontSize: 17, fontWeight: '700', color: colors.orangeDark, marginTop: 4, textAlign: 'center' },
+  points: { fontSize: 16, fontWeight: '600', color: colors.green, marginTop: 6 },
+  medals: { paddingVertical: 10, gap: 12, alignItems: 'flex-start' },
   medalBox: { alignItems: 'center', width: 120 },
-  medalTitle: { fontSize: 14, fontWeight: '800', color: colors.navy, textAlign: 'center', marginTop: 4 },
+  medalTitle: { fontSize: 14, fontWeight: '600', color: colors.navy, textAlign: 'center', marginTop: 4 },
   more: { fontSize: 15, fontWeight: '700', color: colors.textSoft },
   btn: { alignSelf: 'stretch', marginTop: 10 },
   small: { fontSize: 14, color: colors.textSoft, marginTop: 6, textAlign: 'center' },

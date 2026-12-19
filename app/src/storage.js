@@ -24,6 +24,14 @@ const K = {
   celebrated: 'ks.celebrated.', // + uid: ids de medallas/niveles ya celebrados
   chatRead: 'ks.chatLastRead.', // + uid: último id de chat visto
   walkieAuto: 'ks.walkieAutoplay', // '0' = no reproducir audios automáticamente
+  // v0.6
+  spotQueue: 'ks.spotQueue', // [{ localId, data: { name, note, lat, lon }, at }] — puntos de pesca sin enviar
+  tideCache: 'ks.tideCache', // { [clave de posición]: { at, json } } — mareas (6 h)
+  // v0.7: SMS automático de emergencia y contactos guardados en el teléfono (sirven sin señal de datos)
+  smsAuto: 'ks.smsAutoEnabled',
+  adminSession: 'ks.adminSession', // '0' = no enviar SMS automático (por defecto sí)
+  smsLog: 'ks.smsSentLog', // { 'tripId|motivo': { at, emergencyAt, ok, sentTo, tries } } — no repetir SMS
+  contactsCache: 'ks.contactsCache', // [{ name, phone, email? }] — última lista de contactos de emergencia
 };
 
 // v4: con un punto cada 5 s, 10 000 puntos son ~14 h sin señal.
@@ -171,7 +179,67 @@ export async function setWalkieAutoplay(on) {
   await AsyncStorage.setItem(K.walkieAuto, on ? '1' : '0');
 }
 
+// ---- v0.6: puntos de pesca sin enviar y caché de mareas ----
+export function getSpotQueue() {
+  return getJSON(K.spotQueue, []);
+}
+export function updateSpotQueue(fn) {
+  return withLock(async () => {
+    const q = await getJSON(K.spotQueue, []);
+    const next = fn(q) || [];
+    await setJSON(K.spotQueue, next.length ? next : null);
+    return next;
+  });
+}
+export async function getTideCache(key) {
+  const all = await getJSON(K.tideCache, {});
+  return (all && all[key]) || null;
+}
+export async function setTideCache(key, entry) {
+  const all = (await getJSON(K.tideCache, {})) || {};
+  all[key] = entry;
+  // se guardan sólo las 4 posiciones más recientes
+  const keep = Object.keys(all)
+    .sort((a, b) => (all[b].at || 0) - (all[a].at || 0))
+    .slice(0, 4);
+  const out = {};
+  keep.forEach((k) => {
+    out[k] = all[k];
+  });
+  await setJSON(K.tideCache, out);
+}
+
+// ---- v0.7: SMS automático y caché de contactos ----
+export async function getSmsAutoEnabled() {
+  return (await AsyncStorage.getItem(K.smsAuto)) !== '0';
+}
+export async function setSmsAutoEnabled(on) {
+  await AsyncStorage.setItem(K.smsAuto, on ? '1' : '0');
+}
+export const getSmsLog = () => getJSON(K.smsLog, {});
+export const setSmsLog = (log) => setJSON(K.smsLog, log && Object.keys(log).length ? log : null);
+// Lee y escribe el registro de SMS con el candado (dos alertas casi simultáneas no se pisan)
+export function updateSmsLog(fn) {
+  return withLock(async () => {
+    const log = (await getJSON(K.smsLog, {})) || {};
+    const next = fn(log) || {};
+    await setJSON(K.smsLog, Object.keys(next).length ? next : null);
+    return next;
+  });
+}
+export const getContactsCache = () => getJSON(K.contactsCache, []);
+export const setContactsCache = (list) => setJSON(K.contactsCache, Array.isArray(list) && list.length ? list : null);
+
+// ---- v0.6: modo administrador sólo si se ingresó desde el login como administrador ----
+export async function getAdminSession() {
+  return (await AsyncStorage.getItem(K.adminSession)) === '1';
+}
+export async function setAdminSession(on) {
+  if (on) await AsyncStorage.setItem(K.adminSession, '1');
+  else await AsyncStorage.removeItem(K.adminSession);
+}
+
 export async function clearSession() {
-  // Las zonas de mapa, la capa elegida y los ajustes de vuelco se conservan (son del teléfono, no de la cuenta).
-  await AsyncStorage.multiRemove([K.serverUrl, K.token, K.user, K.trip, K.queue, K.alarmIds, K.sosPending, K.catchQueue]);
+  // Las zonas de mapa, la capa elegida, los ajustes de vuelco y el interruptor de SMS se conservan (son del teléfono, no de la cuenta).
+  await AsyncStorage.multiRemove([K.serverUrl, K.token, K.user, K.trip, K.queue, K.alarmIds, K.sosPending, K.catchQueue, K.spotQueue, K.smsLog, K.contactsCache, K.adminSession]);
 }

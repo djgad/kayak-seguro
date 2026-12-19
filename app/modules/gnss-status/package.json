@@ -1,0 +1,7 @@
+{
+  "name": "gnss-status",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Estado de los satélites GNSS del teléfono (Android) para Kayak Seguro",
+  "main": "index.js"
+}

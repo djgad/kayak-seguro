@@ -67,7 +67,7 @@ function CatchesMap({ catches, offlineRanges }) {
   );
 }
 
-export default function LogbookScreen({ onBack, offlineRanges }) {
+export default function LogbookScreen({ onBack, offlineRanges, shareCatches }) {
   const [tab, setTab] = useState('catches');
   const [routeTrip, setRouteTrip] = useState(null);
   const [trips, setTrips] = useState([]);
@@ -123,7 +123,14 @@ export default function LogbookScreen({ onBack, offlineRanges }) {
     <View style={styles.root}>
       <Header title="Bitácora de pesca" onBack={onBack} />
       <ScrollView contentContainerStyle={styles.body} scrollEnabled={tab !== 'map'} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} enabled={tab !== 'map'} />}>
-        <Banner tone="ok" text="🔒 Tu bitácora es privada: no se comparte con otros kayakistas ni se incluye en el informe de emergencia." />
+        <Banner
+          tone="ok"
+          text={
+            shareCatches === false
+              ? '🔒 Tu bitácora es privada: no se comparte con otros kayakistas ni se incluye en el informe de emergencia. No compartes capturas en el mapa de pique.'
+              : '🔒 Tu bitácora es privada: nadie ve tus capturas ni van en el informe de emergencia. Sólo se suman conteos anónimos por zona de ~500 m al mapa de pique (puedes apagarlo en Configuración).'
+          }
+        />
         <View style={styles.tabs}>
           <Pressable style={[styles.tab, tab === 'catches' && styles.tabOn]} onPress={() => setTab('catches')} accessibilityRole="tab">
             <Text style={[styles.tabText, tab === 'catches' && styles.tabTextOn]}>Capturas ({all.length})</Text>
@@ -205,46 +212,45 @@ export default function LogbookScreen({ onBack, offlineRanges }) {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   body: { padding: sizes.pad, paddingBottom: 48 },
-  tabs: { flexDirection: 'row', marginVertical: 8 },
+  tabs: { flexDirection: 'row', gap: 8, marginVertical: 6 },
   tab: {
     flex: 1,
-    minHeight: 54,
+    minHeight: 52,
     borderWidth: 2,
     borderColor: colors.navy,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.white,
-    marginHorizontal: 3,
-    borderRadius: 12,
+    paddingHorizontal: 4,
+    borderRadius: sizes.radius,
   },
   tabOn: { backgroundColor: colors.navy },
-  tabText: { fontSize: 16, fontWeight: '900', color: colors.navy, textAlign: 'center' },
+  tabText: { fontSize: 15, fontWeight: '700', color: colors.navy, textAlign: 'center' },
   tabTextOn: { color: colors.white },
-  label: { fontSize: sizes.fontSmall, fontWeight: '800', color: colors.textSoft, textTransform: 'uppercase', marginBottom: 6 },
+  label: { fontSize: 13, fontWeight: '600', color: colors.textSoft, textTransform: 'uppercase', marginBottom: 6 },
   totRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
-  totName: { fontSize: sizes.font, fontWeight: '800', color: colors.navy },
+  totName: { fontSize: sizes.font, fontWeight: '600', color: colors.navy },
   totVal: { fontSize: sizes.font, color: colors.text },
   rowTop: { flexDirection: 'row', alignItems: 'center' },
-  title: { fontSize: 20, fontWeight: '900', color: colors.navy },
+  title: { fontSize: 17, fontWeight: '700', color: colors.navy },
   text: { fontSize: sizes.font, color: colors.text, marginTop: 2 },
   small: { fontSize: sizes.fontSmall, color: colors.textSoft, marginTop: 3 },
   del: { minWidth: 96, marginLeft: 8 },
-  mapBox: { borderRadius: sizes.radius, overflow: 'hidden', marginVertical: 8 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 4 },
+  mapBox: { borderRadius: sizes.radius, overflow: 'hidden', marginVertical: 6 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
   chip: {
-    minHeight: 48,
+    minHeight: sizes.chip,
     paddingHorizontal: 14,
-    borderRadius: 24,
-    borderWidth: 3,
+    borderRadius: sizes.chip / 2,
+    borderWidth: 2,
     borderColor: colors.navy,
     backgroundColor: colors.white,
     flexDirection: 'row',
     alignItems: 'center',
-    marginRight: 6,
-    marginBottom: 6,
+    justifyContent: 'center',
   },
   chipOn: { backgroundColor: colors.navy },
-  chipText: { fontSize: 16, fontWeight: '800', color: colors.navy },
+  chipText: { fontSize: 16, fontWeight: '600', color: colors.navy },
   chipTextOn: { color: colors.white },
   dot: { width: 14, height: 14, borderRadius: 7, marginRight: 6, borderWidth: 2, borderColor: colors.white },
 });

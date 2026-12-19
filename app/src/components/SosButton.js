@@ -55,10 +55,10 @@ export default function SosButton({ onActivate, disabled, pendingText }) {
 
 const styles = StyleSheet.create({
   btn: {
-    minHeight: 76,
+    minHeight: 64,
     borderRadius: 16,
     backgroundColor: colors.red,
-    borderWidth: 4,
+    borderWidth: 3,
     borderColor: colors.white,
     overflow: 'hidden',
     justifyContent: 'center',
@@ -66,7 +66,7 @@ const styles = StyleSheet.create({
   },
   disabled: { opacity: 0.6 },
   fill: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: colors.redDark },
-  inner: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18 },
-  title: { color: colors.white, fontSize: 34, fontWeight: '900', letterSpacing: 2, marginRight: 14 },
-  sub: { flex: 1, color: colors.white, fontSize: 17, fontWeight: '800' },
+  inner: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14 },
+  title: { color: colors.white, fontSize: 24, fontWeight: '800', letterSpacing: 2, marginRight: 12 },
+  sub: { flex: 1, color: colors.white, fontSize: 15, fontWeight: '600' },
 });

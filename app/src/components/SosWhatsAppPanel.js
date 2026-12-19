@@ -48,11 +48,11 @@ export default function SosWhatsAppPanel({ contacts, wa, onSend, showBusinessNot
 }
 
 const styles = StyleSheet.create({
-  box: { borderRadius: 14, padding: 12, marginVertical: 8 },
+  box: { borderRadius: 14, padding: 12, marginVertical: 6 },
   boxDark: { backgroundColor: 'rgba(0,0,0,0.22)' },
-  boxLight: { backgroundColor: colors.greenSoft, borderWidth: 2, borderColor: '#128C4A' },
-  title: { fontSize: 20, fontWeight: '900', color: colors.navy },
-  text: { fontSize: 17, fontWeight: '700', color: colors.navy, marginVertical: 4, lineHeight: 23 },
+  boxLight: { backgroundColor: colors.greenSoft, borderWidth: 1.5, borderColor: colors.whatsapp },
+  title: { fontSize: 17, fontWeight: '700', color: colors.navy },
+  text: { fontSize: 15, fontWeight: '600', color: colors.navy, marginVertical: 4, lineHeight: 21 },
   note: { fontSize: 13, fontWeight: '600', color: colors.textSoft, marginTop: 6 },
   light: { color: colors.white },
 });

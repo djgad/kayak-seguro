@@ -6,8 +6,9 @@ import { Banner, BigButton, Card, CountBadge, SectionTitle } from '../components
 import { ConnectionBadge } from '../components/Alerts';
 import Gradient from '../components/Gradient';
 import { LevelCard } from './GameScreen';
+import { TideMoonCard } from '../components/TideMoon';
 import { useTutorialTarget } from '../components/Tutorial';
-import { colors, gradients, shadow, sizes } from '../theme';
+import { colors, gradients, shadow, shadowSoft, sizes, type } from '../theme';
 import { emergencyReasonText, formatClockDay, formatPhone, statusInfo } from '../logic';
 
 function greeting(now = new Date()) {
@@ -66,6 +67,14 @@ export default function DashboardScreen({
   onMap,
   onReturnHome,
   onSosInfo,
+  // v0.6
+  onPique,
+  onSpots,
+  spotsCount,
+  onTides,
+  moon,
+  tides,
+  tidesLoading,
 }) {
   const st = statusInfo(trip ? trip.status : 'none');
   const firstName = ((user && user.name) || '').split(' ')[0];
@@ -78,22 +87,20 @@ export default function DashboardScreen({
   const tSos = useTutorialTarget('dash.sos');
   const tHome = useTutorialTarget('dash.returnHome');
   const tLog = useTutorialTarget('dash.logbook');
+  const tPique = useTutorialTarget('dash.pique');
+  const tSpots = useTutorialTarget('dash.spots');
+  const tTides = useTutorialTarget('dash.tides');
   const heroColors = HERO[trip ? trip.status : 'none'] || gradients.hero;
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} />}>
       <View style={styles.hero}>
-        <Gradient colors={heroColors} radius={22} />
+        <Gradient colors={heroColors} radius={18} />
         <Text style={styles.hello}>
           {greeting()}
           {firstName ? `, ${firstName}` : ''} 👋
         </Text>
-        <View style={styles.statusRow}>
-          <View style={styles.statusPill}>
-            <Text style={styles.statusPillText}>{st.label}</Text>
-          </View>
-          <ConnectionBadge connected={connected} queued={queued} />
-        </View>
+        <ConnectionBadge connected={connected} queued={queued} />
         <Text style={styles.heroText}>{st.description}</Text>
         {trip && trip.status === 'emergency' ? <Text style={[styles.heroText, styles.heroStrong]}>{emergencyReasonText(trip.emergencyReason)}</Text> : null}
         {trip && trip.status === 'returning' && trip.returnDeadline ? (
@@ -119,13 +126,18 @@ export default function DashboardScreen({
 
       {noContacts ? <Banner tone="danger" text="Agrega al menos un contacto de emergencia antes de zarpar." /> : null}
 
+      {moon ? <TideMoonCard moon={moon} tides={tides} loading={tidesLoading} onPress={onTides} target={tTides} /> : null}
+
       <SectionTitle>Accesos rápidos</SectionTitle>
       <View style={styles.grid}>
         <Tile icon="🗺️" label="Mapa" sub={trip ? 'en vivo' : 'tu zona'} onPress={onMap} target={tMap} />
         <Tile icon="📻" label="Chat y walkie" sub="a 10 km" onPress={onChat} badge={chatUnread} target={tChat} />
+        <Tile icon="🔥" label="Mapa de pique" sub="dónde pican" onPress={onPique} target={tPique} />
+        <Tile icon="⭐" label="Mis puntos" sub={spotsCount ? `${spotsCount} guardado(s)` : 'favoritos'} onPress={onSpots} target={tSpots} />
         <Tile icon="📒" label="Bitácora" sub="privada" onPress={onLogbook} target={tLog} />
         <Tile icon="🏅" label="Medallas" sub={game ? `${game.unlockedCount}/${game.totalMedals}` : null} onPress={onGame} />
         <Tile icon="🧭" label="Volver a casa" sub={trip ? 'cámara' : 'en el zarpe'} onPress={onReturnHome} target={tHome} disabled={!trip} />
+        <Tile icon="🌊" label="Mareas y luna" sub={moon ? `${moon.emoji} ${moon.illuminationPct}%` : null} onPress={onTides} />
         <Tile icon="🆘" label="SOS" sub="cómo funciona" onPress={onSosInfo} target={tSos} tone="danger" />
       </View>
 
@@ -174,37 +186,37 @@ export default function DashboardScreen({
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
-  body: { padding: sizes.pad, paddingTop: 14, paddingBottom: 40 },
-  hero: { borderRadius: 22, padding: 16, overflow: 'hidden', ...shadow },
-  hello: { fontSize: 26, fontWeight: '900', color: colors.white },
+  body: { padding: sizes.pad, paddingTop: 12, paddingBottom: 32 },
+  hero: { borderRadius: 18, padding: 14, overflow: 'hidden', ...shadow },
+  hello: { ...type.title, color: colors.white },
   statusRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 8 },
   statusPill: { backgroundColor: 'rgba(255,255,255,0.18)', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, borderWidth: 1, borderColor: 'rgba(255,255,255,0.4)' },
-  statusPillText: { color: colors.white, fontSize: 15, fontWeight: '900' },
-  heroText: { fontSize: 17, color: colors.white, lineHeight: 24, marginTop: 8, fontWeight: '600' },
-  heroStrong: { fontWeight: '900' },
-  heroBtn: { marginTop: 14, ...shadow },
-  cardLabel: { fontSize: sizes.fontSmall, fontWeight: '900', color: colors.textSoft, textTransform: 'uppercase', marginBottom: 8 },
-  cardText: { fontSize: sizes.font, color: colors.text, lineHeight: 25 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -4 },
-  tileWrap: { width: '33.333%', padding: 4 },
-  tile: { minHeight: 104, borderRadius: 18, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center', padding: 8, borderWidth: 1, borderColor: '#DDE6EF', ...shadow, elevation: 3 },
-  tileDanger: { borderColor: colors.red, borderWidth: 2 },
+  statusPillText: { color: colors.white, fontSize: 15, fontWeight: '700' },
+  heroText: { fontSize: 15, color: colors.white, lineHeight: 21, marginTop: 6, fontWeight: '500' },
+  heroStrong: { fontWeight: '700' },
+  heroBtn: { marginTop: 12, ...shadowSoft },
+  cardLabel: { ...type.overline, fontSize: 13, color: colors.textSoft, marginBottom: 6 },
+  cardText: { fontSize: 15, color: colors.text, lineHeight: 21 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -3 },
+  tileWrap: { width: '33.333%', padding: 3 },
+  tile: { minHeight: 76, borderRadius: 14, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center', paddingVertical: 8, paddingHorizontal: 6, borderWidth: 1, borderColor: colors.borderSoft, ...shadowSoft },
+  tileDanger: { borderColor: colors.red, borderWidth: 1.5 },
   tileDisabled: { opacity: 0.55 },
   tilePressed: { backgroundColor: '#E3ECF6' },
-  tileIcon: { fontSize: 32 },
-  tileLabel: { fontSize: 16, fontWeight: '900', color: colors.navy, textAlign: 'center', marginTop: 4 },
-  tileSub: { fontSize: 12, fontWeight: '800', color: colors.textSoft, marginTop: 1 },
-  tileBadge: { position: 'absolute', top: 6, right: 6 },
+  tileIcon: { fontSize: 24 },
+  tileLabel: { fontSize: 14, fontWeight: '700', color: colors.navy, textAlign: 'center', marginTop: 3 },
+  tileSub: { fontSize: 12, fontWeight: '500', color: colors.textSoft, marginTop: 1 },
+  tileBadge: { position: 'absolute', top: 5, right: 5 },
   contactRow: { flexDirection: 'row', alignItems: 'center', marginVertical: 4 },
-  contactAvatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.sea, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
-  contactInitial: { color: colors.white, fontWeight: '900', fontSize: 18 },
-  contact: { fontSize: sizes.font, color: colors.text, fontWeight: '800' },
-  contactPhone: { fontSize: 15, color: colors.textSoft, fontWeight: '600' },
-  offline: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.white, borderRadius: 18, padding: 14, minHeight: 72, marginVertical: 8, borderWidth: 1, borderColor: '#DDE6EF', ...shadow, elevation: 2 },
-  offlineIcon: { fontSize: 28, marginRight: 12 },
-  offlineTitle: { fontSize: 18, fontWeight: '900', color: colors.navy },
-  offlineSub: { fontSize: 14, fontWeight: '700', color: colors.textSoft },
-  chev: { fontSize: 30, color: colors.navy, fontWeight: '900' },
-  row: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 },
-  half: { flex: 1, marginHorizontal: 4 },
+  contactAvatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.sea, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
+  contactInitial: { color: colors.white, fontWeight: '700', fontSize: 16 },
+  contact: { fontSize: 16, color: colors.text, fontWeight: '600' },
+  contactPhone: { fontSize: 14, color: colors.textSoft, fontWeight: '500' },
+  offline: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.white, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, minHeight: 56, marginVertical: 6, borderWidth: 1, borderColor: colors.borderSoft, ...shadowSoft },
+  offlineIcon: { fontSize: 22, marginRight: 10 },
+  offlineTitle: { fontSize: 16, fontWeight: '700', color: colors.navy },
+  offlineSub: { fontSize: 13, fontWeight: '500', color: colors.textSoft },
+  chev: { fontSize: 24, color: colors.navy, fontWeight: '600' },
+  row: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 4, gap: sizes.gap },
+  half: { flex: 1 },
 });

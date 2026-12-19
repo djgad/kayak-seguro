@@ -75,6 +75,7 @@ export default function LoginScreen({ onLoggedIn, onOpenSettings }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [asAdmin, setAsAdmin] = useState(false); // v0.6: ingreso al modo administrador
 
   const submit = async () => {
     const e = email.trim().toLowerCase();
@@ -94,7 +95,7 @@ export default function LoginScreen({ onLoggedIn, onOpenSettings }) {
         Alert.alert('Confirma tu correo', `Te enviamos un correo a ${e}. Abre el link para confirmar tu cuenta y luego vuelve aquí e ingresa con tu contraseña.`);
         return;
       }
-      await onLoggedIn(r.token, r.user);
+      await onLoggedIn(r.token, r.user, { asAdmin: asAdmin && mode === 'login' });
     } catch (err) {
       Alert.alert(mode === 'register' ? 'No se pudo crear la cuenta' : 'No se pudo ingresar', err.message);
     } finally {
@@ -123,7 +124,13 @@ export default function LoginScreen({ onLoggedIn, onOpenSettings }) {
           <Text style={styles.subtitle}>Marca tu zarpe, comparte tu posición y vuelve a tierra tranquilo.</Text>
         </View>
 
-        <View style={styles.tabs}>
+        {asAdmin ? (
+          <View style={styles.adminBox}>
+            <Text style={styles.adminTitle}>🛡️ Ingreso de administrador</Text>
+            <Text style={styles.adminText}>Usa la cuenta de administrador. Verás los zarpes activos y los usuarios conectados en tiempo real.</Text>
+          </View>
+        ) : null}
+        <View style={[styles.tabs, asAdmin && { display: 'none' }]}>
           {['login', 'register'].map((m) => (
             <Pressable key={m} onPress={() => setMode(m)} style={[styles.tab, mode === m && styles.tabOn]} accessibilityRole="button">
               <Text style={[styles.tabText, mode === m && styles.tabTextOn]}>{m === 'login' ? 'Ingresar' : 'Crear cuenta'}</Text>
@@ -135,9 +142,24 @@ export default function LoginScreen({ onLoggedIn, onOpenSettings }) {
         <Field label="Correo" value={email} onChangeText={setEmail} placeholder="tu@correo.cl" autoCapitalize="none" autoCorrect={false} keyboardType="email-address" />
         <Field label="Contraseña" value={password} onChangeText={setPassword} placeholder="••••••" secureTextEntry autoCapitalize="none" />
 
-        <BigButton title={mode === 'login' ? 'Ingresar' : 'Crear cuenta'} onPress={submit} loading={busy} />
-        <Text style={styles.or}>o</Text>
-        {googleConfigured ? <GoogleButtonActive onToken={onGoogleToken} disabled={busy} /> : <GoogleButtonPlaceholder />}
+        <BigButton title={asAdmin ? 'Ingresar como administrador' : mode === 'login' ? 'Ingresar' : 'Crear cuenta'} onPress={submit} loading={busy} />
+        {!asAdmin ? (
+          <>
+            <Text style={styles.or}>o</Text>
+            {googleConfigured ? <GoogleButtonActive onToken={onGoogleToken} disabled={busy} /> : <GoogleButtonPlaceholder />}
+          </>
+        ) : null}
+
+        <Pressable
+          onPress={() => {
+            setAsAdmin((v) => !v);
+            setMode('login');
+          }}
+          style={styles.serverLink}
+          accessibilityRole="button"
+        >
+          <Text style={styles.serverText}>{asAdmin ? '‹ Volver al ingreso de pescadores' : '🛡️ Ingresar como administrador'}</Text>
+        </Pressable>
 
         <Pressable onPress={onOpenSettings} style={styles.serverLink} accessibilityRole="button">
           <Text style={styles.serverText}>⚙ Configuración</Text>
@@ -150,16 +172,19 @@ export default function LoginScreen({ onLoggedIn, onOpenSettings }) {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   body: { padding: sizes.pad, paddingTop: 24, paddingBottom: 40 },
-  hero: { backgroundColor: colors.navy, borderRadius: 18, padding: 22, marginBottom: 16, alignItems: 'center' },
-  logo: { fontSize: 48 },
-  title: { fontSize: 34, fontWeight: '900', color: colors.white, marginTop: 4 },
-  subtitle: { fontSize: sizes.font, color: '#D8E4F0', textAlign: 'center', marginTop: 6, lineHeight: 24 },
+  hero: { backgroundColor: colors.navy, borderRadius: 14, padding: 16, marginBottom: 16, alignItems: 'center' },
+  logo: { fontSize: 38 },
+  title: { fontSize: 26, fontWeight: '700', color: colors.white, marginTop: 4 },
+  subtitle: { fontSize: sizes.font, color: '#D8E4F0', textAlign: 'center', marginTop: 6, lineHeight: 21 },
   tabs: { flexDirection: 'row', backgroundColor: '#DCE5EF', borderRadius: sizes.radius, padding: 4, marginBottom: 6 },
   tab: { flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
   tabOn: { backgroundColor: colors.navy },
-  tabText: { fontSize: sizes.font, fontWeight: '800', color: colors.navy },
+  tabText: { fontSize: sizes.font, fontWeight: '600', color: colors.navy },
   tabTextOn: { color: colors.white },
   or: { textAlign: 'center', fontSize: sizes.font, color: colors.textSoft, marginVertical: 4 },
-  serverLink: { minHeight: 56, justifyContent: 'center', alignItems: 'center', marginTop: 18 },
+  adminBox: { backgroundColor: colors.white, borderRadius: sizes.radius, borderWidth: 2, borderColor: colors.navy, padding: 14, marginBottom: 8 },
+  adminTitle: { fontSize: 16, fontWeight: '700', color: colors.navy },
+  adminText: { fontSize: 14, color: colors.textSoft, marginTop: 4, lineHeight: 18 },
+  serverLink: { minHeight: 52, justifyContent: 'center', alignItems: 'center', marginTop: 18 },
   serverText: { fontSize: sizes.fontSmall, color: colors.sea, fontWeight: '700', textDecorationLine: 'underline' },
 });

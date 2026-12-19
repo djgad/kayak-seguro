@@ -1,311 +1,503 @@
-// "Volver a casa (cámara)": realidad aumentada con la cámara del teléfono. Sobre la imagen en vivo se dibuja
-// una franja VERDE en perspectiva desde tus pies hasta el punto de zarpe (ruta directa). Si el punto queda
-// fuera de la vista, una flecha verde indica hacia dónde girar.
-// Rumbo de la cámara: en Android se calcula con DeviceMotion (vector de rotación, estable con el teléfono
-// en vertical) + declinación de la brújula; si no hay, se usa la brújula de expo-location (trueHeading/magHeading).
-// La matemática está en src/arLogic.js (con pruebas).
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Dimensions, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+// "Volver a casa (cámara)": navegación con realidad aumentada hacia el punto de zarpe (o un `target` opcional,
+// p. ej. un punto de pesca favorito { lat, lon, name }).
+// - Siempre visible: flecha grande que apunta hacia el objetivo (rumbo al objetivo − rumbo del teléfono),
+//   instrucción "gira a la izquierda/derecha" / "en línea ✓" y panel de navegación (distancia, nudos, rumbos, ETA, GPS).
+// - Sobre la cámara: franja verde hasta el objetivo cuando queda dentro de la imagen; si no, chevrón en el borde.
+// - Sin cámara (permiso negado o error) la flecha y el panel siguen funcionando sobre fondo oscuro.
+// Rumbo del teléfono (de mejor a peor): DeviceMotion (vector de rotación, Android) → magnetómetro + acelerómetro
+// (Android, sirve con el teléfono vertical) → brújula de expo-location → rumbo sobre el fondo del GPS (si te mueves).
+// La matemática está en src/arLogic.js y src/navLogic.js (con pruebas).
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Location from 'expo-location';
-import { DeviceMotion } from 'expo-sensors';
+import { Accelerometer, DeviceMotion, Magnetometer } from 'expo-sensors';
 import { useKeepAwake } from 'expo-keep-awake';
-import { BigButton, Card } from '../components/ui';
+import Svg, { Circle, Line, Polygon } from 'react-native-svg';
+import { EdgeChevron, NavArrow, NAV_GREEN } from '../components/NavArrow';
 import { colors } from '../theme';
 import { getLastKnownPoint } from '../location';
+import { locationToPoint } from '../logic';
 import {
   AR_HFOV_DEG,
-  CAMERA_ASPECT,
   cameraPoseFromRotation,
   computeArGuide,
   declinationFrom,
   departurePoint,
-  elevationFromGravity,
   needsCalibration,
   norm360,
-  pathSegments,
   pickHeading,
-  smoothAngle,
 } from '../arLogic';
+import {
+  ALIGNED_DEG,
+  cameraHeadingFromAccelMag,
+  cardinal8,
+  chooseHeading,
+  etaAtSpeed,
+  fitRect,
+  formatAccuracy,
+  formatDist,
+  formatDuration,
+  formatKnots,
+  magneticInterference,
+  msToKmh,
+  pathPolygon,
+  relativeAngle,
+  smoothHeading,
+  turnInstruction,
+  updateMotion,
+} from '../navLogic';
 
-const MOTION_MS = 100;
+const SENSOR_MS = 100;
+const FRESH_MS = 1500; // una lectura de sensor más vieja que esto ya no se usa
+const IMAGE_ASPECT = 3 / 4; // ancho/alto de la imagen de la cámara en vertical con ratio="4:3" (se encaja sin recorte)
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
-function useSensors(active) {
-  const [compass, setCompass] = useState(null); // { deg, isTrue, accuracy, declination }
-  const [pose, setPose] = useState(null); // { heading, elevation, source }
-  const compassRef = useRef(null);
+function pointTime(p) {
+  if (!p) return 0;
+  const t = typeof p.t === 'string' ? Date.parse(p.t) : p.t;
+  return isNum(t) ? t : 0;
+}
+
+// Rumbo y elevación de la cámara con todas las fuentes disponibles; refresca la pantalla cada 100 ms.
+function useHeading(active) {
+  const refs = useRef({ compass: null, motion: null, magacc: null, accel: null });
   const smooth = useRef({ heading: null, elevation: null });
+  const [state, setState] = useState({ heading: null, elevation: 0, source: null, accuracy: null, fieldUT: null });
 
   useEffect(() => {
     if (!active) return undefined;
-    let headSub = null;
-    let motionSub = null;
+    const r = refs.current;
+    const subs = [];
     let alive = true;
-    Location.watchHeadingAsync((h) => {
-      const pick = pickHeading(h);
-      const c = pick ? { deg: pick.deg, isTrue: pick.isTrue, accuracy: h.accuracy, declination: declinationFrom(h) } : null;
-      compassRef.current = c;
-      setCompass(c);
-    })
-      .then((sub) => {
-        if (alive) headSub = sub;
-        else sub.remove();
-      })
-      .catch(() => {});
+    const keep = (s) => {
+      if (!s) return;
+      if (alive) subs.push(s);
+      else s.remove();
+    };
 
-    DeviceMotion.isAvailableAsync()
-      .then((ok) => {
-        if (!ok || !alive) return;
-        DeviceMotion.setUpdateInterval(MOTION_MS);
-        motionSub = DeviceMotion.addListener((m) => {
-          const c = compassRef.current;
-          const rot = m && m.rotation;
-          const p = Platform.OS === 'android' && rot ? cameraPoseFromRotation(rot.alpha, rot.beta, rot.gamma) : null;
-          let heading = null;
-          let source = null;
-          if (p && typeof p.azimuthDeg === 'number') {
-            heading = norm360(p.azimuthDeg + (c ? c.declination : 0));
-            source = 'camara';
-          } else if (c) {
-            heading = c.deg;
-            source = 'brujula';
-          }
-          let elevation = p ? p.elevationDeg : elevationFromGravity(m && m.accelerationIncludingGravity);
-          if (typeof elevation !== 'number') elevation = 0;
-          const s = smooth.current;
-          s.heading = typeof heading === 'number' ? smoothAngle(s.heading, heading, 0.3) : s.heading;
-          s.elevation = typeof s.elevation === 'number' ? s.elevation + 0.3 * (elevation - s.elevation) : elevation;
-          setPose({ heading: s.heading, elevation: s.elevation, source });
+    // 1) Brújula de expo-location: sin permiso de ubicación en primer plano no emite nada (y no avisa), así que se
+    //    espera a que usePosition consiga el permiso (reintenta cada 2 s durante 1 min).
+    (async () => {
+      try {
+        let granted = false;
+        for (let i = 0; i < 30 && alive && !granted; i++) {
+          granted = (await Location.getForegroundPermissionsAsync()).granted;
+          if (!granted) await new Promise((res) => setTimeout(res, 2000));
+        }
+        if (!granted || !alive) return;
+        const sub = await Location.watchHeadingAsync((h) => {
+          const pick = pickHeading(h);
+          r.compass = pick ? { deg: pick.deg, accuracy: h.accuracy, declination: declinationFrom(h), t: Date.now() } : r.compass;
         });
-      })
-      .catch(() => {});
+        keep(sub);
+      } catch {}
+    })();
+
+    if (Platform.OS === 'android') {
+      // 2) DeviceMotion: vector de rotación (exige giroscopio; muchos teléfonos económicos no lo tienen).
+      DeviceMotion.isAvailableAsync()
+        .then((ok) => {
+          if (!ok || !alive) return;
+          DeviceMotion.setUpdateInterval(SENSOR_MS);
+          keep(
+            DeviceMotion.addListener((m) => {
+              const rot = m && m.rotation;
+              const p = rot ? cameraPoseFromRotation(rot.alpha, rot.beta, rot.gamma) : null;
+              if (p && isNum(p.azimuthDeg)) r.motion = { deg: p.azimuthDeg, elevation: p.elevationDeg, t: Date.now() };
+            }),
+          );
+        })
+        .catch(() => {});
+
+      // 3) Magnetómetro + acelerómetro (sin giroscopio): rumbo de la cámara con el teléfono en cualquier postura.
+      Promise.all([Magnetometer.isAvailableAsync(), Accelerometer.isAvailableAsync()])
+        .then(([okM, okA]) => {
+          if (!okM || !okA || !alive) return;
+          Accelerometer.setUpdateInterval(SENSOR_MS);
+          Magnetometer.setUpdateInterval(SENSOR_MS);
+          keep(
+            Accelerometer.addListener((a) => {
+              const prev = r.accel;
+              // paso bajo para quitar el balanceo del kayak
+              r.accel = prev ? { x: prev.x + 0.3 * (a.x - prev.x), y: prev.y + 0.3 * (a.y - prev.y), z: prev.z + 0.3 * (a.z - prev.z) } : a;
+            }),
+          );
+          keep(
+            Magnetometer.addListener((mag) => {
+              const o = cameraHeadingFromAccelMag(r.accel, mag);
+              if (o) r.magacc = { deg: o.headingDeg, elevation: o.elevationDeg, field: o.fieldUT, t: Date.now() };
+            }),
+          );
+        })
+        .catch(() => {});
+    }
+
+    const tick = setInterval(() => {
+      const now = Date.now();
+      const fresh = (x) => x && now - x.t < FRESH_MS;
+      const c = fresh(r.compass) ? r.compass : null;
+      const decl = r.compass ? r.compass.declination || 0 : 0;
+      let deg = null;
+      let elevation = null;
+      let source = null;
+      if (fresh(r.motion)) {
+        deg = norm360(r.motion.deg + decl);
+        elevation = r.motion.elevation;
+        source = 'sensores';
+      } else if (fresh(r.magacc) && isNum(r.magacc.deg)) {
+        deg = norm360(r.magacc.deg + decl);
+        elevation = r.magacc.elevation;
+        source = 'magnetómetro';
+      } else if (c) {
+        deg = c.deg;
+        source = 'brújula';
+      }
+      if (!isNum(elevation) && fresh(r.magacc)) elevation = r.magacc.elevation;
+      const s = smooth.current;
+      s.heading = isNum(deg) ? smoothHeading(s.heading, deg, 0.3) : null;
+      s.elevation = isNum(elevation) ? (isNum(s.elevation) ? s.elevation + 0.3 * (elevation - s.elevation) : elevation) : 0;
+      const next = {
+        heading: s.heading,
+        elevation: s.elevation,
+        source,
+        accuracy: c ? c.accuracy : null,
+        fieldUT: fresh(r.magacc) ? r.magacc.field : null,
+      };
+      setState((prev) =>
+        prev.source === next.source &&
+        prev.accuracy === next.accuracy &&
+        Math.abs((prev.elevation || 0) - next.elevation) < 0.5 &&
+        (prev.heading === next.heading || (isNum(prev.heading) && isNum(next.heading) && Math.abs(((next.heading - prev.heading + 540) % 360) - 180) < 0.4)) &&
+        Math.abs((prev.fieldUT || 0) - (next.fieldUT || 0)) < 2
+          ? prev
+          : next,
+      );
+    }, SENSOR_MS);
 
     return () => {
       alive = false;
-      if (headSub) headSub.remove();
-      if (motionSub) motionSub.remove();
+      clearInterval(tick);
+      subs.forEach((s) => {
+        try {
+          s.remove();
+        } catch {}
+      });
     };
   }, [active]);
 
-  // Sin DeviceMotion: sólo la brújula
-  const heading = pose && typeof pose.heading === 'number' ? pose.heading : compass ? compass.deg : null;
-  return { compass, heading, elevation: pose ? pose.elevation : 0, source: pose ? pose.source : compass ? 'brujula' : null };
+  return state;
 }
 
-function GreenPath({ x0, y0, x1, y1 }) {
-  const segs = useMemo(() => pathSegments(x0, y0, x1, y1, 16, 70, 10), [x0, y0, x1, y1]);
-  return (
-    <>
-      {segs.map((s, i) => (
-        <View
-          key={i}
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            left: s.cx - s.thickness / 2,
-            top: s.cy - (s.length + 2) / 2,
-            width: s.thickness,
-            height: s.length + 2,
-            backgroundColor: '#22E36B',
-            opacity: s.opacity,
-            borderRadius: s.thickness / 2,
-            transform: [{ rotate: `${s.angleDeg}deg` }],
-          }}
-        />
-      ))}
-    </>
-  );
+// Posición: la que entrega App (myPos) y, además, un seguimiento propio cada 1 s para tener velocidad y rumbo al día.
+function usePosition(myPos, watchGps) {
+  const [pos, setPos] = useState(myPos || null);
+  const [motion, setMotion] = useState({ speedMps: null, courseDeg: null });
+  const motionRef = useRef(null);
+  const [gpsDenied, setGpsDenied] = useState(false);
+
+  const accept = useCallback((p) => {
+    if (!p || !isNum(p.lat) || !isNum(p.lon)) return;
+    setPos((cur) => (cur && pointTime(cur) > pointTime(p) ? cur : p));
+    motionRef.current = updateMotion(motionRef.current, p);
+    const m = motionRef.current;
+    setMotion((prev) => (prev.speedMps === m.speedMps && prev.courseDeg === m.courseDeg ? prev : { speedMps: m.speedMps, courseDeg: m.courseDeg }));
+  }, []);
+
+  useEffect(() => {
+    if (myPos) accept(myPos);
+  }, [myPos, accept]);
+
+  useEffect(() => {
+    getLastKnownPoint().then((p) => p && setPos((cur) => cur || p));
+  }, []);
+
+  useEffect(() => {
+    let sub = null;
+    let alive = true;
+    (async () => {
+      try {
+        let perm = await Location.getForegroundPermissionsAsync();
+        if (!perm.granted && perm.canAskAgain !== false) perm = await Location.requestForegroundPermissionsAsync();
+        if (!alive) return;
+        if (!perm.granted) {
+          setGpsDenied(true);
+          return;
+        }
+        const s0 = await Location.watchPositionAsync({ accuracy: Location.Accuracy.BestForNavigation, timeInterval: 1000, distanceInterval: 0 }, (loc) =>
+          accept(locationToPoint(loc)),
+        );
+        if (alive) sub = s0;
+        else s0.remove();
+      } catch {}
+    })();
+    return () => {
+      alive = false;
+      if (sub) sub.remove();
+    };
+  }, [watchGps, accept]);
+
+  return { pos, motion, gpsDenied };
 }
 
-export default function ReturnHomeScreen({ trip, track, myPos, onBack }) {
+// watchGps: lo pasa App (true sin zarpe en marcha); la pantalla siempre sigue la posición mientras está abierta.
+export default function ReturnHomeScreen({ trip, track, myPos, onBack, target: customTarget, watchGps = false }) {
   useKeepAwake();
   const [perm, requestPerm] = useCameraPermissions();
   const [camError, setCamError] = useState(null);
-  const [pos, setPos] = useState(myPos || null);
-  const granted = !!(perm && perm.granted);
-  const sensors = useSensors(true);
-
+  const [area, setArea] = useState(null); // { w, h } del área bajo la barra superior
+  const camOk = !!(perm && perm.granted) && !camError;
+  const sensors = useHeading(true);
+  const { pos, motion, gpsDenied } = usePosition(myPos, watchGps);
+  // Pide el permiso de cámara una vez al entrar (si se niega, la navegación sigue con flecha y panel).
+  const askedCam = useRef(false);
   useEffect(() => {
-    if (myPos) setPos(myPos);
-  }, [myPos]);
-  useEffect(() => {
-    if (!pos) getLastKnownPoint().then((p) => p && setPos((cur) => cur || p));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (perm && !perm.granted && perm.canAskAgain && !askedCam.current) {
+      askedCam.current = true;
+      requestPerm().catch(() => {});
+    }
+  }, [perm, requestPerm]);
 
-  const target = useMemo(() => departurePoint(trip, track), [trip, track]);
+  const isSpot = !!(customTarget && typeof customTarget.lat === 'number' && typeof customTarget.lon === 'number');
+  const spotLat = isSpot ? customTarget.lat : null;
+  const spotLon = isSpot ? customTarget.lon : null;
+  const target = useMemo(
+    () => (spotLat !== null ? { lat: spotLat, lon: spotLon } : departurePoint(trip, track)),
+    [spotLat, spotLon, trip, track],
+  );
+  const targetName = isSpot ? customTarget.name || 'Punto' : 'Zarpe';
 
-  // Caja de cámara 3:4 sin recorte (así el campo de visión calza con AR_HFOV_DEG)
-  const win = Dimensions.get('window');
-  const maxH = Math.max(260, win.height - 300);
-  let boxW = win.width;
-  let boxH = Math.round(boxW * CAMERA_ASPECT);
-  if (boxH > maxH) {
-    boxH = Math.round(maxH);
-    boxW = Math.round(boxH / CAMERA_ASPECT);
-  }
-
+  const head = chooseHeading({ sensorDeg: sensors.heading, sensorSource: sensors.source, courseDeg: motion.courseDeg, speedMps: motion.speedMps });
+  const img = area ? fitRect(area.w, area.h, IMAGE_ASPECT) : null;
   const guide = computeArGuide({
     me: pos,
     target,
-    headingDeg: sensors.heading,
-    elevationDeg: sensors.elevation,
-    width: boxW,
-    height: boxH,
+    headingDeg: head.deg,
+    elevationDeg: head.source === 'gps' ? 0 : sensors.elevation,
+    width: img ? img.w : 300,
+    height: img ? img.h : 400,
     hFovDeg: AR_HFOV_DEG,
-    speedMps: pos && typeof pos.speed === 'number' ? pos.speed : null,
+    speedMps: motion.speedMps,
   });
-  const lowAccuracy = sensors.compass && needsCalibration(sensors.compass.accuracy);
+  const rel = guide && guide.hasHeading ? relativeAngle(guide.bearingDeg, head.deg) : null;
+  const turn = turnInstruction(rel, ALIGNED_DEG);
+  const arrived = !!(guide && guide.arrived);
+  const etaS = guide ? etaAtSpeed(guide.distanceM, motion.speedMps) : null;
+  const needCalib =
+    head.deg === null ||
+    (head.source === 'brújula' && needsCalibration(sensors.accuracy)) ||
+    (head.source === 'magnetómetro' && magneticInterference(sensors.fieldUT));
 
-  let overlay = null;
-  if (guide && guide.hasHeading && !guide.arrived) {
+  const onMountError = useCallback((e) => setCamError((e && e.message) || 'No se pudo abrir la cámara.'), []);
+  const camera = useMemo(
+    () =>
+      camOk ? <CameraView style={StyleSheet.absoluteFill} facing="back" ratio="4:3" animateShutter={false} onMountError={onMountError} /> : null,
+    [camOk, onMountError],
+  );
+
+  // ----- Capa AR sobre la imagen de la cámara -----
+  let ar = null;
+  if (camOk && img && guide && guide.hasHeading && !arrived && head.source !== 'gps') {
+    const { w, h } = img;
     if (guide.inView) {
-      const showPath = guide.y < boxH - 10;
-      overlay = (
-        <>
-          {guide.horizonY > 0 && guide.horizonY < boxH ? <View pointerEvents="none" style={[styles.horizon, { top: guide.horizonY }]} /> : null}
-          {showPath ? <GreenPath x0={boxW / 2} y0={boxH + 10} x1={guide.x} y1={Math.max(guide.y, -boxH)} /> : null}
-          {guide.y > -20 && guide.y < boxH ? (
-            <View pointerEvents="none" style={[styles.target, { left: guide.x - 60, top: guide.y - 64 }]}>
-              <Text style={styles.targetText}>🏁 Zarpe</Text>
-              <Text style={styles.targetSub}>{guide.distanceText}</Text>
-              <View style={styles.targetDot} />
-            </View>
+      const ty = Math.min(Math.max(guide.y, h * 0.08), h - 30);
+      const onImage = guide.y > -h * 0.3 && guide.y < h * 1.1;
+      ar = onImage ? (
+        <Svg width={w} height={h} style={StyleSheet.absoluteFill} pointerEvents="none">
+          {guide.horizonY > 0 && guide.horizonY < h ? (
+            <Line x1="0" y1={guide.horizonY} x2={w} y2={guide.horizonY} stroke="rgba(255,255,255,0.45)" strokeWidth="1.5" strokeDasharray="6,6" />
           ) : null}
-        </>
-      );
+          <Polygon points={pathPolygon(w / 2, h + 4, guide.x, ty, Math.min(110, w * 0.3), 8)} fill="rgba(34,227,107,0.38)" stroke={NAV_GREEN} strokeWidth="2.5" />
+          <Circle cx={guide.x} cy={ty} r="11" fill={NAV_GREEN} stroke="#FFFFFF" strokeWidth="3" />
+        </Svg>
+      ) : null;
+      if (onImage) {
+        ar = (
+          <>
+            {ar}
+            <View pointerEvents="none" style={[styles.tag, { left: Math.min(Math.max(guide.x - 70, 4), w - 144), top: Math.max(ty - 46, 2) }]}>
+              <Text style={styles.tagText} numberOfLines={1}>
+                {isSpot ? `⭐ ${targetName}` : '🏁 Zarpe'} · {formatDist(guide.distanceM)}
+              </Text>
+            </View>
+          </>
+        );
+      }
     } else {
       const left = guide.side === 'left';
-      overlay = (
-        <View pointerEvents="none" style={[styles.turn, left ? { left: 6 } : { right: 6 }, { top: boxH / 2 - 90 }]}>
-          <Text style={styles.turnArrow}>{left ? '◀' : '▶'}</Text>
-          <Text style={styles.turnText}>{left ? 'Gira a la izquierda' : 'Gira a la derecha'}</Text>
-          <Text style={styles.turnSub}>{Math.round(Math.abs(guide.relDeg))}°</Text>
+      ar = (
+        <View pointerEvents="none" style={[styles.edge, left ? { left: 4 } : { right: 4 }, { top: h * 0.42 }]}>
+          <EdgeChevron side={left ? 'left' : 'right'} />
+          <Text style={styles.edgeText}>{Math.round(Math.abs(rel))}°</Text>
         </View>
       );
     }
   }
 
   let aimHint = null;
-  if (guide && guide.hasHeading && guide.inView && !guide.arrived) {
-    if (guide.aim === 'up') aimHint = 'Baja un poco el teléfono: apunta la cámara al horizonte.';
-    else if (guide.aim === 'down') aimHint = 'Levanta el teléfono: apunta la cámara al horizonte.';
+  if (camOk && guide && guide.hasHeading && guide.inView && !arrived && head.source !== 'gps') {
+    if (guide.aim === 'up') aimHint = 'Baja un poco el teléfono: apunta al horizonte';
+    else if (guide.aim === 'down') aimHint = 'Levanta el teléfono: apunta al horizonte';
   }
+
+  const turnColor = turn.state === 'aligned' ? NAV_GREEN : colors.white;
+  const kmh = msToKmh(motion.speedMps);
 
   return (
     <View style={styles.root}>
       <View style={styles.top}>
-        <Pressable onPress={onBack} hitSlop={10} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Volver al zarpe">
+        <Pressable onPress={onBack} hitSlop={10} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Volver">
           <Text style={styles.backText}>‹ Volver</Text>
         </Pressable>
         <Text style={styles.title} numberOfLines={1}>
-          Vuelta a casa
+          {isSpot ? `Ir a ${targetName}` : 'Vuelta a casa'}
         </Text>
       </View>
 
-      <View style={styles.info}>
-        {!target ? (
-          <Text style={styles.infoBig}>Sin punto de zarpe guardado</Text>
-        ) : !guide ? (
-          <Text style={styles.infoBig}>Esperando GPS…</Text>
-        ) : guide.arrived ? (
-          <Text style={[styles.infoBig, { color: '#22E36B' }]}>¡Llegaste al punto de zarpe!</Text>
-        ) : (
-          <>
-            <Text style={styles.infoBig}>
-              {guide.distanceText} · {Math.round(guide.bearingDeg)}° {guide.cardinal}
-            </Text>
-            <Text style={styles.infoSub}>
-              Tiempo estimado {guide.etaText}
-              {guide.etaAssumed ? ' (a 5 km/h)' : ''}
-            </Text>
-          </>
-        )}
-      </View>
+      <View style={styles.main} onLayout={(e) => setArea({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
+        {camera}
+        {!perm ? <ActivityIndicator color={colors.white} style={styles.spinner} /> : null}
 
-      <View style={[styles.camBox, { width: boxW, height: boxH }]}>
-        {!perm ? (
-          <ActivityIndicator size="large" color={colors.white} style={{ marginTop: 40 }} />
-        ) : !granted ? (
-          <View style={styles.permBox}>
-            <Text style={styles.permTitle}>Permiso de cámara</Text>
-            <Text style={styles.permText}>
-              Kayak Seguro usa la cámara para mostrarte en pantalla, en tiempo real, una línea verde con el camino de vuelta a tu punto de zarpe. Las
-              imágenes no se graban ni se envían.
-            </Text>
-            {perm.canAskAgain ? (
-              <BigButton big variant="success" title="Permitir cámara" onPress={requestPerm} />
-            ) : (
-              <BigButton big variant="success" title="Abrir ajustes" subtitle="Activa el permiso de cámara" onPress={() => Linking.openSettings().catch(() => {})} />
-            )}
+        {img && ar ? (
+          <View pointerEvents="none" style={[styles.layer, { left: img.x, top: img.y, width: img.w, height: img.h }]}>
+            {ar}
           </View>
-        ) : (
-          <>
-            <CameraView
-              style={StyleSheet.absoluteFill}
-              facing="back"
-              ratio="4:3"
-              animateShutter={false}
-              onMountError={(e) => setCamError((e && e.message) || 'No se pudo abrir la cámara.')}
-            />
-            {overlay}
-            {camError ? <Text style={styles.camError}>{camError}</Text> : null}
-          </>
-        )}
-      </View>
+        ) : null}
 
-      <ScrollView contentContainerStyle={styles.bottom}>
-        {aimHint ? <Text style={styles.hint}>{aimHint}</Text> : null}
-        {lowAccuracy ? <Text style={styles.calib}>🧭 Mueve el teléfono en forma de 8 para calibrar la brújula.</Text> : null}
-        {!sensors.heading && sensors.heading !== 0 ? <Text style={styles.hint}>Esperando la brújula del teléfono…</Text> : null}
-        <Text style={styles.warn}>⚠️ Ruta directa por el agua: revisa rocas y rompientes.</Text>
-        <Card style={styles.card}>
-          <Text style={styles.cardText}>
-            Sostén el teléfono vertical frente a ti, apuntando al horizonte. La línea verde va en línea recta a tu punto de zarpe; la flecha te dice
-            hacia dónde girar. Lejos de objetos metálicos la brújula es más precisa.
-          </Text>
-        </Card>
-      </ScrollView>
+        {/* Instrucción arriba */}
+        <View style={styles.topStrip} pointerEvents="box-none">
+          {!target ? (
+            <Text style={styles.turnText}>{isSpot ? 'Punto sin coordenadas' : 'Sin punto de zarpe guardado'}</Text>
+          ) : !guide ? (
+            <Text style={styles.turnText}>{gpsDenied ? 'Activa el permiso de ubicación' : 'Esperando GPS…'}</Text>
+          ) : arrived ? (
+            <Text style={[styles.turnText, { color: NAV_GREEN }]}>{isSpot ? `¡Llegaste a ${targetName}!` : '¡Llegaste al punto de zarpe!'}</Text>
+          ) : (
+            <Text style={[styles.turnText, { color: turnColor }]}>{turn.text}</Text>
+          )}
+          {needCalib && target && guide && !arrived ? <Text style={styles.calib}>🧭 Calibra la brújula moviendo el teléfono en forma de 8</Text> : null}
+          {head.source === 'gps' && !arrived ? <Text style={styles.hint}>Sin brújula: la flecha usa tu rumbo GPS</Text> : null}
+          {aimHint ? <Text style={styles.hint}>{aimHint}</Text> : null}
+          {perm && !perm.granted ? (
+            <Pressable
+              style={styles.camBtn}
+              onPress={() => (perm.canAskAgain ? requestPerm() : Linking.openSettings().catch(() => {}))}
+              accessibilityRole="button"
+            >
+              <Text style={styles.camBtnText}>{perm.canAskAgain ? '📷 Activar cámara (línea verde)' : '📷 Activar cámara en Ajustes'}</Text>
+            </Pressable>
+          ) : null}
+          {camError ? <Text style={styles.hint}>Cámara no disponible: navegación sólo con flecha</Text> : null}
+        </View>
+
+        {/* Flecha + panel abajo */}
+        <View style={styles.bottomArea} pointerEvents="none">
+          {guide && guide.hasHeading && isNum(rel) ? (
+            <View style={styles.arrowWrap}>
+              <NavArrow angle={rel} aligned={turn.state === 'aligned'} dim={arrived} size={area && area.h < 520 ? 88 : 110} />
+            </View>
+          ) : null}
+
+          <View style={styles.hud}>
+            <View style={styles.hudRow}>
+              <View style={styles.cell}>
+                <Text style={styles.label}>DISTANCIA</Text>
+                <Text style={styles.value}>{guide ? formatDist(guide.distanceM) : '—'}</Text>
+              </View>
+              <View style={styles.cell}>
+                <Text style={styles.label}>VELOCIDAD</Text>
+                <Text style={styles.value}>
+                  {formatKnots(motion.speedMps)}
+                  <Text style={styles.unit}> kn</Text>
+                </Text>
+                <Text style={styles.small}>{isNum(kmh) ? `${kmh.toFixed(1).replace('.', ',')} km/h` : ' '}</Text>
+              </View>
+              <View style={styles.cell}>
+                <Text style={styles.label}>LLEGADA</Text>
+                <Text style={styles.value}>{etaS !== null && !arrived ? formatDuration(etaS) : '—'}</Text>
+                {etaS === null && !arrived ? <Text style={styles.small}>detenido</Text> : null}
+              </View>
+            </View>
+            <View style={styles.sep} />
+            <View style={styles.hudRow}>
+              <View style={styles.cell}>
+                <Text style={styles.label}>RUMBO AL {isSpot ? 'PUNTO' : 'ZARPE'}</Text>
+                <Text style={styles.value2}>{guide ? `${Math.round(guide.bearingDeg)}° ${cardinal8(guide.bearingDeg)}` : '—'}</Text>
+              </View>
+              <View style={styles.cell}>
+                <Text style={styles.label}>RUMBO FONDO</Text>
+                <Text style={styles.value2}>{isNum(motion.courseDeg) ? `${Math.round(motion.courseDeg)}° ${cardinal8(motion.courseDeg)}` : '—'}</Text>
+              </View>
+              <View style={styles.cell}>
+                <Text style={styles.label}>GPS</Text>
+                <Text style={[styles.value2, pos && isNum(pos.accuracy) && pos.accuracy > 30 ? { color: colors.amber } : null]}>
+                  {pos ? formatAccuracy(pos.accuracy) : '—'}
+                </Text>
+              </View>
+            </View>
+            <Text style={styles.foot} numberOfLines={1}>
+              {head.source ? `Rumbo: ${head.source}` : 'Rumbo: sin datos'} · Ruta directa: ojo con rocas y rompientes
+            </Text>
+          </View>
+        </View>
+      </View>
     </View>
   );
 }
 
+const PANEL = 'rgba(7,26,51,0.78)';
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#000' },
-  top: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.navy, paddingHorizontal: 12, minHeight: 60 },
-  backBtn: { minHeight: 48, justifyContent: 'center', paddingRight: 12 },
-  backText: { color: colors.orange, fontSize: 20, fontWeight: '900' },
-  title: { flex: 1, color: colors.white, fontSize: 22, fontWeight: '900' },
-  info: { backgroundColor: colors.navyDark, paddingHorizontal: 14, paddingVertical: 8, minHeight: 72, justifyContent: 'center' },
-  infoBig: { color: colors.white, fontSize: 26, fontWeight: '900' },
-  infoSub: { color: colors.white, fontSize: 17, fontWeight: '700', marginTop: 2 },
-  camBox: { alignSelf: 'center', overflow: 'hidden', backgroundColor: '#111' },
-  horizon: { position: 'absolute', left: 0, right: 0, height: 2, backgroundColor: 'rgba(255,255,255,0.6)' },
-  target: { position: 'absolute', width: 120, alignItems: 'center' },
-  targetText: {
-    backgroundColor: '#157A3A',
+  top: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.navy, paddingHorizontal: 12, minHeight: 48 },
+  backBtn: { minHeight: 44, justifyContent: 'center', paddingRight: 12 },
+  backText: { color: colors.orange, fontSize: 15, fontWeight: '600' },
+  title: { flex: 1, color: colors.white, fontSize: 16, fontWeight: '600' },
+  main: { flex: 1, backgroundColor: colors.navyDark, overflow: 'hidden' },
+  spinner: { position: 'absolute', top: '40%', alignSelf: 'center' },
+  layer: { position: 'absolute', zIndex: 5, elevation: 5 },
+  tag: { position: 'absolute', width: 140, alignItems: 'center' },
+  tagText: {
+    backgroundColor: 'rgba(7,26,51,0.82)',
     color: colors.white,
-    fontSize: 18,
-    fontWeight: '900',
-    paddingHorizontal: 10,
+    fontSize: 13,
+    fontWeight: '600',
+    paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 10,
+    borderRadius: 8,
     overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: NAV_GREEN,
   },
-  targetSub: { color: colors.white, fontSize: 15, fontWeight: '900', textShadowColor: '#000', textShadowRadius: 4 },
-  targetDot: { width: 18, height: 18, borderRadius: 9, backgroundColor: '#22E36B', borderWidth: 3, borderColor: colors.white, marginTop: 2 },
-  turn: { position: 'absolute', width: 150, alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 16, paddingVertical: 8 },
-  turnArrow: { fontSize: 92, color: '#22E36B', fontWeight: '900', lineHeight: 100 },
-  turnText: { color: colors.white, fontSize: 18, fontWeight: '900', textAlign: 'center' },
-  turnSub: { color: '#22E36B', fontSize: 18, fontWeight: '900' },
-  permBox: { flex: 1, padding: 18, justifyContent: 'center' },
-  permTitle: { color: colors.white, fontSize: 24, fontWeight: '900', marginBottom: 8 },
-  permText: { color: colors.white, fontSize: 18, fontWeight: '600', lineHeight: 25, marginBottom: 12 },
-  camError: { position: 'absolute', bottom: 10, left: 10, right: 10, color: colors.white, backgroundColor: colors.red, padding: 8, fontWeight: '800' },
-  bottom: { padding: 12, paddingBottom: 30 },
-  hint: { color: colors.white, fontSize: 17, fontWeight: '800', marginBottom: 6 },
-  calib: { color: colors.amber, fontSize: 18, fontWeight: '900', marginBottom: 6 },
-  warn: { color: colors.amber, fontSize: 18, fontWeight: '900', marginBottom: 6 },
-  card: { backgroundColor: colors.navySoft, borderColor: colors.navySoft },
-  cardText: { color: colors.white, fontSize: 16, fontWeight: '600', lineHeight: 22 },
+  edge: { position: 'absolute', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.35)', borderRadius: 12, paddingVertical: 4, paddingHorizontal: 2 },
+  edgeText: { color: colors.white, fontSize: 13, fontWeight: '600' },
+  topStrip: {
+    position: 'absolute',
+    top: 8,
+    left: 10,
+    right: 10,
+    zIndex: 10,
+    elevation: 10,
+    alignItems: 'center',
+    backgroundColor: PANEL,
+    borderRadius: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  turnText: { color: colors.white, fontSize: 17, fontWeight: '600', textAlign: 'center' },
+  calib: { color: colors.amber, fontSize: 13, fontWeight: '700', marginTop: 4, textAlign: 'center' },
+  hint: { color: '#D6E2F0', fontSize: 13, fontWeight: '600', marginTop: 4, textAlign: 'center' },
+  camBtn: { marginTop: 8, backgroundColor: colors.green, borderRadius: 10, paddingVertical: 8, paddingHorizontal: 14, minHeight: 40, justifyContent: 'center' },
+  camBtnText: { color: colors.white, fontSize: 14, fontWeight: '600' },
+  bottomArea: { position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 10, elevation: 10, alignItems: 'center', paddingHorizontal: 10, paddingBottom: 10 },
+  arrowWrap: { marginBottom: 10 },
+  hud: { alignSelf: 'stretch', backgroundColor: PANEL, borderRadius: 14, paddingVertical: 8, paddingHorizontal: 6, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' },
+  hudRow: { flexDirection: 'row' },
+  cell: { flex: 1, alignItems: 'center', paddingHorizontal: 2 },
+  label: { color: '#9FB3CC', fontSize: 10, fontWeight: '700', letterSpacing: 0.5 },
+  value: { color: colors.white, fontSize: 18, fontWeight: '600', marginTop: 1 },
+  unit: { color: NAV_GREEN, fontSize: 13, fontWeight: '600' },
+  value2: { color: colors.white, fontSize: 15, fontWeight: '700', marginTop: 1 },
+  small: { color: '#9FB3CC', fontSize: 11, fontWeight: '600' },
+  sep: { height: 1, backgroundColor: 'rgba(255,255,255,0.12)', marginVertical: 6, marginHorizontal: 6 },
+  foot: { color: '#9FB3CC', fontSize: 10.5, fontWeight: '600', textAlign: 'center', marginTop: 6 },
 });

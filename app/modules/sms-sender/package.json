@@ -1,0 +1,7 @@
+{
+  "name": "sms-sender",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Envío de SMS automático (Android, SmsManager) para las alertas de emergencia de Kayak Seguro",
+  "main": "index.js"
+}

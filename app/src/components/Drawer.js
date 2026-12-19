@@ -83,7 +83,7 @@ export default function Drawer({ open, onClose, onSelect, user, trip, isAdmin, u
               })}
             </View>
           ))}
-          <Text style={styles.version}>Kayak Seguro v0.5</Text>
+          <Text style={styles.version}>Kayak Seguro v0.6</Text>
         </ScrollView>
       </Animated.View>
     </View>
@@ -93,21 +93,21 @@ export default function Drawer({ open, onClose, onSelect, user, trip, isAdmin, u
 const styles = StyleSheet.create({
   backdrop: { backgroundColor: 'rgba(3,10,22,0.6)' },
   panel: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: colors.white, elevation: 16, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 12 },
-  head: { flexDirection: 'row', alignItems: 'center', padding: 16, paddingTop: 20, overflow: 'hidden' },
+  head: { flexDirection: 'row', alignItems: 'center', padding: 14, paddingTop: 20, overflow: 'hidden' },
   avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.orange, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
-  avatarText: { fontSize: 24, fontWeight: '900', color: colors.navy },
-  name: { color: colors.white, fontSize: 20, fontWeight: '900' },
-  level: { color: '#FFD08A', fontSize: 14, fontWeight: '800', marginTop: 2 },
-  atSea: { color: '#9FE3B4', fontSize: 14, fontWeight: '800', marginTop: 2 },
+  avatarText: { fontSize: 19, fontWeight: '700', color: colors.navy },
+  name: { color: colors.white, fontSize: 17, fontWeight: '700' },
+  level: { color: '#FFD08A', fontSize: 14, fontWeight: '600', marginTop: 2 },
+  atSea: { color: '#9FE3B4', fontSize: 14, fontWeight: '600', marginTop: 2 },
   close: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  closeText: { color: colors.white, fontSize: 24, fontWeight: '900' },
+  closeText: { color: colors.white, fontSize: 19, fontWeight: '700' },
   list: { paddingVertical: 8, paddingBottom: 30 },
-  section: { fontSize: 13, fontWeight: '900', color: colors.muted, textTransform: 'uppercase', letterSpacing: 0.8, paddingHorizontal: 18, marginTop: 12, marginBottom: 2 },
-  item: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: 16, marginHorizontal: 8, borderRadius: 14 },
+  section: { fontSize: 13, fontWeight: '700', color: colors.muted, textTransform: 'uppercase', letterSpacing: 0.8, paddingHorizontal: 14, marginTop: 12, marginBottom: 2 },
+  item: { flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingHorizontal: 14, marginHorizontal: 8, borderRadius: 14 },
   itemOn: { backgroundColor: '#E3ECF6' },
   itemPressed: { backgroundColor: '#D3E0EE' },
-  icon: { fontSize: 22, width: 36 },
-  label: { flex: 1, fontSize: 18, fontWeight: '800', color: colors.navy },
+  icon: { fontSize: 18, width: 36 },
+  label: { flex: 1, fontSize: 16, fontWeight: '600', color: colors.navy },
   labelOn: { color: colors.sea },
   labelDanger: { color: colors.red },
   version: { textAlign: 'center', color: colors.muted, fontSize: 13, marginTop: 18, fontWeight: '700' },

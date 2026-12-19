@@ -8,6 +8,8 @@ import { CountBadge } from './ui';
 import { colors, gradients } from '../theme';
 import { conditionsTexts, formatClockSeconds, formatDayShort, isStale } from '../conditionsLogic';
 import { useTutorialTarget } from './Tutorial';
+import { useGnssStatus } from '../gnss';
+import { gnssSummary } from '../gnssLogic';
 
 // El reloj tiene su propio intervalo: así la app completa no se redibuja cada segundo.
 function LiveClock() {
@@ -24,7 +26,7 @@ function LiveClock() {
   );
 }
 
-function WindArrow({ deg, size = 18 }) {
+function WindArrow({ deg, size = 16 }) {
   return (
     <View style={{ width: size, height: size, transform: [{ rotate: `${Math.round(deg || 0)}deg` }] }}>
       <Svg width={size} height={size} viewBox="0 0 24 24">
@@ -39,6 +41,7 @@ export default function TopBar({ onMenu, menuBadge, conditions, conditionsLoadin
   const barTarget = useTutorialTarget('top.bar');
   const t = conditionsTexts(conditions);
   const stale = conditions && isStale(conditions);
+  const gnss = gnssSummary(useGnssStatus(true));
 
   return (
     <View style={styles.wrap} {...barTarget}>
@@ -89,17 +92,30 @@ export default function TopBar({ onMenu, menuBadge, conditions, conditionsLoadin
           <Text style={styles.wSoft}>{conditionsLoading ? 'Consultando el tiempo…' : '🌡️ Tiempo: sin datos (sin GPS o sin internet)'}</Text>
         )}
       </Pressable>
+      {gnss ? (
+        <View style={styles.gnssRow} accessibilityLabel={`Satélites. ${gnss.text}. ${gnss.detail}`}>
+          <View style={[styles.gnssDot, { backgroundColor: gnss.tone === 'good' ? colors.green : gnss.tone === 'warn' ? colors.amber : colors.red }]} />
+          <Text style={styles.gnssText} numberOfLines={1}>
+            {gnss.text}
+          </Text>
+          {gnss.detail ? (
+            <Text style={styles.gnssDetail} numberOfLines={1}>
+              {gnss.detail}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { overflow: 'hidden', paddingHorizontal: 10, paddingTop: 6, paddingBottom: 6 },
+  wrap: { overflow: 'hidden', paddingHorizontal: 10, paddingTop: 4, paddingBottom: 5 },
   row: { flexDirection: 'row', alignItems: 'center' },
   menuBtn: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
+    width: 48,
+    height: 48,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.12)',
@@ -107,19 +123,23 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.25)',
   },
   menuBtnPressed: { backgroundColor: 'rgba(255,255,255,0.28)' },
-  burger: { width: 26, height: 20, justifyContent: 'space-between' },
-  burgerLine: { height: 4, borderRadius: 2, backgroundColor: colors.white },
+  burger: { width: 22, height: 16, justifyContent: 'space-between' },
+  burgerLine: { height: 3, borderRadius: 1.5, backgroundColor: colors.white },
   menuBadge: { position: 'absolute', top: -4, right: -6 },
-  clockBox: { marginLeft: 12 },
-  clock: { color: colors.white, fontSize: 26, fontWeight: '900', fontVariant: ['tabular-nums'], letterSpacing: 0.5 },
-  day: { color: '#BFD3EA', fontSize: 13, fontWeight: '800', marginTop: -2 },
-  online: { backgroundColor: 'rgba(21,122,58,0.9)', borderRadius: 14, paddingHorizontal: 10, paddingVertical: 5, maxWidth: 150 },
-  onlineText: { color: colors.white, fontSize: 13, fontWeight: '900', textAlign: 'center' },
-  weather: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginTop: 6, minHeight: 30, columnGap: 10, rowGap: 2 },
-  wIcon: { fontSize: 20 },
-  wTemp: { color: colors.white, fontSize: 18, fontWeight: '900' },
+  clockBox: { marginLeft: 10 },
+  clock: { color: colors.white, fontSize: 20, fontWeight: '700', fontVariant: ['tabular-nums'], letterSpacing: 0.5 },
+  day: { color: '#BFD3EA', fontSize: 12, fontWeight: '600', marginTop: -1 },
+  online: { backgroundColor: 'rgba(21,122,58,0.9)', borderRadius: 12, paddingHorizontal: 9, paddingVertical: 4, maxWidth: 150 },
+  onlineText: { color: colors.white, fontSize: 12, fontWeight: '600', textAlign: 'center' },
+  weather: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginTop: 4, minHeight: 26, columnGap: 10, rowGap: 2 },
+  wIcon: { fontSize: 16 },
+  wTemp: { color: colors.white, fontSize: 15, fontWeight: '700' },
   wGroup: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  wText: { color: colors.white, fontSize: 15, fontWeight: '800' },
-  wSoft: { color: '#D6E4F3', fontSize: 14, fontWeight: '800' },
-  wStale: { color: colors.amber, fontSize: 13, fontWeight: '800' },
+  wText: { color: colors.white, fontSize: 14, fontWeight: '600' },
+  wSoft: { color: '#D6E4F3', fontSize: 13, fontWeight: '500' },
+  gnssRow: { flexDirection: 'row', alignItems: 'center', marginTop: 1, gap: 6, flexWrap: 'wrap' },
+  gnssDot: { width: 8, height: 8, borderRadius: 4 },
+  gnssText: { color: colors.white, fontSize: 13, fontWeight: '600' },
+  gnssDetail: { color: '#BFD3EA', fontSize: 12, fontWeight: '500' },
+  wStale: { color: colors.amber, fontSize: 13, fontWeight: '600' },
 });

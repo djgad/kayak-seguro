@@ -4,7 +4,9 @@ App Expo / React Native (JavaScript) para kayakistas de pesca: marcar zarpe, reg
 
 **v0.3 (sin PC servidor):** la app habla **sólo con Supabase** (cuentas, zarpes, vigilante, avisos, WhatsApp, informe y pronóstico). Ya no hay que dejar un PC encendido ni estar en la misma Wi-Fi. Ver `../supabase/README_SUPABASE.md`.
 
-**v0.5 (nuevo):** interfaz renovada con **menú lateral ☰** y **barra superior fija** (hora de Chile, temperatura, viento, ráfagas, oleaje y usuarios en línea), **chat con kayakistas cercanos + walkie-talkie** (mantener para hablar), **tutorial interactivo**, **modo administrador**, **juego de capturas** con niveles, rangos y **medallas coleccionables**, y botón **Salir de la aplicación**. Ver la sección 6.
+**v0.6 (nuevo):** **Mapa de pique** (zonas de ~500 m donde están picando los peces, con las capturas anónimas de todos, por especie, período y horario), **Mareas y luna** (próxima pleamar/bajamar con curva de 48 h y fase lunar), **Mis puntos** de pesca favoritos (con "Ir con la cámara") y **Compartir seguimiento** con la familia. Ver la sección 7.
+
+**v0.5:** interfaz renovada con **menú lateral ☰** y **barra superior fija** (hora de Chile, temperatura, viento, ráfagas, oleaje y usuarios en línea), **chat con kayakistas cercanos + walkie-talkie** (mantener para hablar), **tutorial interactivo**, **modo administrador**, **juego de capturas** con niveles, rangos y **medallas coleccionables**, y botón **Salir de la aplicación**. Ver la sección 6.
 
 **v0.4:** **Volver a casa con la cámara** (realidad aumentada con línea verde al punto de zarpe), **alarma sonora del SOS** + **WhatsApp que se abre solo** con el mensaje listo, botón **✕ Cerrar** en las ventanas de emergencia, **capturas por especie en el mapa** y **Mapa de capturas**, **usuarios en línea**, ruta completa cada 5 s / 5 m con **Ver ruta** en la bitácora y **capas del mapa** (Calles, Satélite, Topográfico y Cartas náuticas). Ver la sección 5.
 
@@ -42,7 +44,7 @@ Escanea el QR con **Expo Go** (versión compatible con el SDK 58). Con `supabase
 cd app
 node --test test/
 ```
-Incluye las pruebas v0.5 (`test/v5.test.js`: reloj de Chile, códigos WMO, viento, tiempo actual, chat y walkie, puntos/niveles/medallas, geometría del tutorial, modo administrador y menú), las v2 (teselas, vuelco, viento/oleaje, cuenta regresiva), las v4 (`test/v4.test.js`: rumbo/distancia, orientación de la cámara, posición en pantalla, tiempo estimado, URLs de capas con el orden {z}/{y}/{x} de Esri, especies, usuarios en línea, resumen de ruta) y las de la capa Supabase (errores en español, conversión de filas y avisos, capturas, respaldo del pronóstico).
+Incluye las pruebas v0.6 (`test/v6.test.js`: celdas y área del mapa de pique, combinación "Todas", franjas horarias, intensidad, mejor horario, histograma, extremos de marea con interpolación parabólica, curva de 48 h, fase de la luna en fechas conocidas, puntos de pesca y mensaje de seguimiento), las v0.5 (`test/v5.test.js`: reloj de Chile, códigos WMO, viento, tiempo actual, chat y walkie, puntos/niveles/medallas, geometría del tutorial, modo administrador y menú), las v2 (teselas, vuelco, viento/oleaje, cuenta regresiva), las v4 (`test/v4.test.js`: rumbo/distancia, orientación de la cámara, posición en pantalla, tiempo estimado, URLs de capas con el orden {z}/{y}/{x} de Esri, especies, usuarios en línea, resumen de ruta) y las de la capa Supabase (errores en español, conversión de filas y avisos, capturas, respaldo del pronóstico).
 
 ## 2. Qué funciona en Expo Go y qué necesita una compilación propia
 
@@ -197,6 +199,41 @@ Antes de la versión final:
 - Al guardar una captura aparece **"+N XP"** y, si subes de nivel o ganas una medalla, una **celebración con confeti** (una sola vez por medalla; se recuerda en el teléfono). La primera vez en un teléfono, las medallas que ya tenías se marcan sin celebrar.
 - **Probar:** en un zarpe registra 1 jurel → medalla Jurel bronce; registra capturas hasta superar 100 XP → "¡Subiste al nivel 2!". Borra capturas en la bitácora y vuelve: el XP se recalcula.
 
+## 7. Funciones v0.6 y cómo probarlas
+
+> **Servidor:** el mapa de pique, el interruptor "Compartir mis capturas" y los puntos de pesca usan la migración `../supabase/migrations/0005_pique_spots.sql` (RPC `catch_zones`, columna `profiles.share_catches` y tabla `fishing_spots`). Mientras no esté aplicada, esas partes muestran **"Esta función se activa pronto"** y el resto de la app funciona igual; los puntos que guardes quedan en el teléfono y se suben solos cuando la tabla exista. Mareas y luna no necesitan el servidor.
+
+### 7.1 Mapa de pique (dónde están picando)
+- Menú ☰ → **Mapa de pique** o el acceso rápido **🔥 Mapa de pique**. Arriba: *"Zonas de ~500 m con capturas de todos los pescadores, sin nombres ni puntos exactos."*
+- Cada zona es un **cuadrado de 0,005°** (~500 m) con el **color de la especie** y más intenso mientras **más capturas** tenga (leyenda **pocas → muchas** arriba a la derecha). Sólo aparecen zonas con **2 o más capturas** (así nadie puede ver una captura suelta).
+- **Filtros:** chips de **especie** ("Todas" por defecto: una zona por cuadrado, con el color de la especie dominante), **período 7 / 30 / 90 días** y **horario** por franjas de 3 h (**00–03 … 21–24**, hora de Chile): sólo se muestran las zonas con capturas en esa franja.
+- **Toca una zona**: especie(s), **capturas**, **pescadores**, **mejor horario** (p. ej. "19:00–20:00"), **histograma de 24 horas** (la mejor hora en naranjo) y la **fecha de la última captura**. Toca fuera o ✕ para cerrar.
+- Se consulta el **área visible del mapa** al dejar de moverlo (600 ms; máximo 2° por lado: si alejas mucho se muestra el centro y un aviso). Necesita internet.
+- **Privacidad:** interruptor **"Compartir mis capturas en el mapa de pique (anónimo)"** en esta pantalla y en **Configuración** (`profiles.share_catches`, activado por defecto). Tu **bitácora sigue privada**: sólo se suma un conteo anónimo a la zona (especie y hora). Apágalo y tus capturas dejan de sumar.
+- **Probar (se necesitan 2 cuentas):** con A y B registra 2+ capturas de jurel en el mismo lugar (a menos de ~500 m) → en el mapa de pique aparece un cuadrado azul (jurel); toca → "2 capturas · 2 pescadores", mejor horario y el histograma. Elige la franja horaria en que no pescaste → la zona desaparece. Apaga "Compartir" en A → tras recargar, la zona baja a las capturas de B (y desaparece si queda con menos de 2).
+
+### 7.2 Mareas y luna
+- Tarjeta **🌊 Mareas y luna** en el panel (fase de la luna + próxima pleamar y bajamar) y pantalla de detalle (menú ☰ o acceso rápido).
+- **Marea**: API marina de **Open-Meteo** (`sea_level_height_msl`, sin clave), 3 días, en tu posición. Pleamares y bajamares = máximos y mínimos de la serie horaria, **afinados al minuto** con interpolación parabólica. Se muestra la altura ahora (subiendo/bajando), la **próxima pleamar y bajamar** (hora y altura respecto del nivel medio) y una **curva de 48 h** con la línea roja **"ahora"**. Se guarda en el teléfono **6 h por zona (~5 km)**; sin internet se usa lo último guardado.
+- *"Pronóstico de marea modelado (Open-Meteo), referencial; para navegación usa las tablas del SHOA."* Si el modelo no tiene datos en ese punto (tierra adentro o muy pegado a la costa) se avisa.
+- **Luna**: se calcula en el teléfono (también sin internet): **fase** (Luna nueva, Creciente, Cuarto creciente, Gibosa creciente, Luna llena, Gibosa menguante, Cuarto menguante, Menguante), **% iluminada**, días a la próxima luna llena y nueva, y un ícono dibujado como se ve desde Chile (hemisferio sur: la creciente iluminada a la izquierda). Precisión ± 1 día.
+- **Probar:** en la costa abre Mareas y luna → compara la próxima pleamar con la tabla del SHOA del puerto más cercano (puede diferir algunos minutos o centímetros: es un modelo). Pon el teléfono en modo avión y vuelve a entrar → se ve lo guardado y la luna.
+
+### 7.3 Mis puntos de pesca
+- Menú ☰ → **Mis puntos** o acceso rápido **⭐**. **📍 Mi posición** guarda donde estás; **🗺 En el mapa** abre un mapa con una cruz para elegir el punto. En **cualquier mapa** (Mapa, zarpe, mapa de pique) **mantén presionado** un lugar para guardarlo.
+- Cada punto tiene **nombre** (hasta 60 caracteres) y **nota** opcional (hasta 300). Son **privados** (tabla `fishing_spots`, sólo el dueño) y se ven como **estrellas ★** en tus mapas (toca una estrella → Editar / Ir con la cámara).
+- La lista muestra la **distancia y el rumbo** desde ti ("2,4 km · 135° SE"), ordenada por cercanía, con **🧭 Ir con la cámara** (la pantalla de realidad aumentada con la línea verde hacia ese punto en vez del punto de zarpe; funciona también sin zarpe), **🗺 Ver en el mapa**, **✏️ Editar** y **🗑 Eliminar**.
+- Sin señal, el punto queda en el teléfono ("pendiente de envío") y se sube solo al volver la conexión (igual que las capturas).
+- **Probar:** guarda tu posición como "Prueba", muévete 100 m → la distancia cambia; "Ir con la cámara" → la línea verde apunta al punto y al llegar dice "¡Llegaste a Prueba!". En modo avión guarda otro punto → "pendiente"; quita el modo avión → se sube en ≤ 30 s.
+
+### 7.4 Compartir seguimiento con la familia
+- En la pantalla del zarpe: **📡 Compartir seguimiento** → muestra el mensaje *"Estoy en el mar con Kayak Seguro. Mira mi posición y ruta aquí: <link> (se actualiza al recargar). Hora estimada de arribo HH:MM."* con **Compartir…** (WhatsApp u otra app) y un botón **WhatsApp a <contacto>** por cada contacto de emergencia (wa.me).
+- El link es el **informe del zarpe**: una página de texto con la última posición, la hora estimada de arribo y un link a OpenStreetMap; se actualiza al recargar. **La app nunca envía sola**: se abre WhatsApp o el menú Compartir y tú presionas Enviar.
+- **Probar:** con un zarpe activo toca Compartir seguimiento → WhatsApp a tu contacto → envíalo; ábrelo en otro teléfono y recarga después de moverte.
+
+### 7.5 Tutorial
+- El tutorial agrega pasos para **Mapa de pique**, **Mareas y luna**, **Mis puntos** y **Compartir seguimiento** (este último resalta el botón en la pantalla del zarpe; sin zarpe se explica sobre "Marcar zarpe").
+
 ## Estructura
 ```
 App.js                 raíz: sesión, zarpe, tiempo real y navegación por estado
@@ -224,11 +261,18 @@ src/chatLogic.js       v0.5: chat/walkie (mensajes, no leídos, cola de audios, 
 src/gameLogic.js       v0.5: puntos, niveles, rangos y medallas (lógica pura)
 src/tutorialLogic.js   v0.5: pasos del tutorial y geometría del recuadro y la tarjeta (lógica pura)
 src/adminLogic.js      v0.5: modo administrador y menú lateral (lógica pura)
+src/piqueLogic.js      v0.6: mapa de pique: celdas, área consultada, "Todas", franjas, intensidad, mejor horario, histograma (lógica pura)
+src/tideMoonLogic.js   v0.6: extremos de marea, curva de 48 h, fase de la luna e ícono (lógica pura)
+src/spotsLogic.js      v0.6: puntos de pesca (validación, distancia/rumbo, estrellas) y mensaje de seguimiento (lógica pura)
+src/tides.js           v0.6: mareas desde Open-Meteo con caché de 6 h por zona
+src/spots.js           v0.6: puntos de pesca con cola sin conexión
 src/lib/utm.js         copia de shared/utm.js
 src/components/        MapView (WebView + Leaflet embebido, capas), alarmas, SOS, panel de WhatsApp, visor de ruta, pronóstico, vuelco, captura,
                        v0.5: TopBar, Drawer (menú), Tutorial (coach marks), Medal (SVG), Celebration (confeti), Gradient (SVG)
+                       v0.6: HourHistogram, TideMoon (luna, curva de marea, tarjeta), SpotForm, ShareCatchesRow
 src/screens/           Ingreso, Configuración, Falta configurar, Panel, Contactos, Zarpe, En el mar, Volver a casa (cámara), Mapas sin conexión, Bitácora,
                        v0.5: Chat y walkie-talkie, Juego y medallas, Modo administrador, Mapa
+                       v0.6: Mapa de pique, Mareas y luna, Mis puntos
 scripts/build-leaflet-inline.js   genera src/components/leafletAssets.js desde node_modules/leaflet
 test/                  pruebas con node --test test/
 ```

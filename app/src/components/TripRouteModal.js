@@ -113,12 +113,12 @@ function CloseButtonDark({ onPress }) {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   header: { backgroundColor: colors.navy, padding: sizes.pad, paddingTop: 40 },
-  title: { color: colors.white, fontSize: 22, fontWeight: '900' },
+  title: { color: colors.white, fontSize: 18, fontWeight: '700' },
   mapBox: { height: 340 },
   loading: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
   body: { padding: sizes.pad, paddingBottom: 40 },
-  big: { fontSize: 24, fontWeight: '900', color: colors.navy },
+  big: { fontSize: 19, fontWeight: '700', color: colors.navy },
   small: { fontSize: sizes.fontSmall, color: colors.textSoft, marginTop: 4 },
   line: { fontSize: sizes.font, color: colors.text, marginTop: 2 },
-  closeWrap: { backgroundColor: colors.navy, borderRadius: 18, padding: 4, marginTop: 8 },
+  closeWrap: { backgroundColor: colors.navy, borderRadius: 14, padding: 4, marginTop: 8 },
 });

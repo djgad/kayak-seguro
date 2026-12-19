@@ -17,7 +17,7 @@ const TUTORIAL_STEPS = [
     screen: 'dashboard',
     targets: ['top.menu'],
     title: 'Menú lateral',
-    text: 'Toca ☰ para abrir el menú: zarpe, mapa, chat y walkie-talkie, bitácora, medallas, contactos, mapas sin conexión, configuración y salir.',
+    text: 'Toca ☰ para abrir el menú: zarpe, mapa, chat y walkie-talkie, mareas y luna, mapa de pique, mis puntos, bitácora, medallas, contactos, mapas sin conexión, configuración y salir.',
   },
   {
     id: 'barra',
@@ -53,6 +53,27 @@ const TUTORIAL_STEPS = [
     targets: ['dash.level'],
     title: 'Juego y medallas',
     text: 'Cada captura suma puntos según la especie. Sube de nivel, gana tu rango y colecciona medallas de bronce, plata y oro.',
+  },
+  {
+    id: 'pique',
+    screen: 'dashboard',
+    targets: ['dash.pique'],
+    title: 'Mapa de pique',
+    text: 'Zonas de ~500 m donde están picando los peces, con las capturas de todos los pescadores (sin nombres ni puntos exactos). Filtra por especie, por 7, 30 o 90 días y por horario; toca una zona para ver su mejor horario.',
+  },
+  {
+    id: 'mareas',
+    screen: 'dashboard',
+    targets: ['dash.tides'],
+    title: 'Mareas y luna',
+    text: 'Próxima pleamar y bajamar con la curva de 48 h, y la fase de la luna. La marea es un pronóstico referencial: para navegar usa las tablas del SHOA.',
+  },
+  {
+    id: 'puntos',
+    screen: 'dashboard',
+    targets: ['dash.spots'],
+    title: 'Mis puntos de pesca',
+    text: 'Guarda tus lugares favoritos (también manteniendo presionado el mapa). Son privados, se ven como ★ en tus mapas y con "Ir con la cámara" la línea verde te lleva hasta ellos.',
   },
   {
     id: 'mapa',
@@ -95,6 +116,13 @@ const TUTORIAL_STEPS = [
     targets: ['trip.catch', 'dash.logbook'],
     title: 'Registrar captura',
     text: 'Anota especie y talla: queda en tu bitácora privada, aparece en tu mapa con el color de la especie y suma puntos para tu nivel.',
+  },
+  {
+    id: 'seguimiento',
+    screen: 'trip',
+    targets: ['trip.shareTrack', 'dash.zarpe'],
+    title: 'Compartir seguimiento',
+    text: 'Durante el zarpe envía a tu familia un link con tu posición y ruta (se actualiza al recargar) y tu hora estimada de arribo. Se abre WhatsApp y tú presionas Enviar.',
   },
   {
     id: 'fin',

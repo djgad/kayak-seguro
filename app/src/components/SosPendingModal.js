@@ -33,8 +33,8 @@ export default function SosPendingModal({ pending, visible, onCall137, onRetry, 
 
 const styles = StyleSheet.create({
   full: { flex: 1, backgroundColor: colors.red },
-  scroll: { padding: 22, paddingTop: 56, paddingBottom: 40 },
-  tag: { fontSize: 16, fontWeight: '900', letterSpacing: 1, color: colors.white, marginBottom: 8 },
-  big: { fontSize: 30, fontWeight: '900', color: colors.white, marginBottom: 12 },
-  text: { fontSize: 19, fontWeight: '700', color: colors.white, marginBottom: 12, lineHeight: 26 },
+  scroll: { padding: 16, paddingTop: 56, paddingBottom: 40 },
+  tag: { fontSize: 15, fontWeight: '700', letterSpacing: 1, color: colors.white, marginBottom: 8 },
+  big: { fontSize: 24, fontWeight: '700', color: colors.white, marginBottom: 12 },
+  text: { fontSize: 17, fontWeight: '700', color: colors.white, marginBottom: 12, lineHeight: 22 },
 });
