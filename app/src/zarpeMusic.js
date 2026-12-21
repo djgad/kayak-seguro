@@ -1,15 +1,16 @@
-// Musiquita marinera (composición propia, ~24 s) que suena una vez al zarpar (expo-audio).
+// v0.9: campanas de a bordo (~1 s, sintetizadas) que suenan una vez al zarpar (expo-audio).
+// (Antes era una musiquita de ~24 s.)
 // Respeta el modo silencio del teléfono (no fuerza playsInSilentMode), se puede silenciar desde
-// Configuración ("Música al zarpar") y se corta sola si se activa la alarma SOS. Nunca lanza errores.
-// El archivo se regenera con tools/make_zarpe_music.py.
+// Configuración ("Campanas al zarpar") y se corta sola si se activa la alarma SOS. Nunca lanza errores.
+// El archivo se regenera con tools/make_bell.py.
 import { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { addSosAlarmListener, isSosAlarmPlaying } from './sosAlarm';
 
-const SOUND = require('../assets/sounds/zarpe_music.wav');
+const SOUND = require('../assets/sounds/zarpe_bell.wav');
 const MUTE_KEY = 'ks.zarpeMusicMuted'; // '1' = silenciada (por defecto suena)
-const MAX_MS = 30000; // respaldo por si no llega el aviso de fin de reproducción
+const MAX_MS = 3000; // respaldo por si no llega el aviso de fin de reproducción
 
 let player = null;
 let sub = null;

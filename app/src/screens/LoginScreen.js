@@ -4,6 +4,7 @@ import {
   Alert,
   ImageBackground,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -132,6 +133,20 @@ export default function LoginScreen({ onLoggedIn, onOpenSettings }) {
   const [busy, setBusy] = useState(false);
   const [asAdmin, setAsAdmin] = useState(false); // v0.6: ingreso al modo administrador
 
+  // v0.9: al tocar "Abrir Kayak Seguro" en la página de confirmación del correo, la app avisa que la cuenta quedó lista
+  useEffect(() => {
+    const handle = (url) => {
+      if (url && /cuenta-confirmada/.test(String(url))) {
+        setMode('login');
+        setAsAdmin(false);
+        Alert.alert('¡Cuenta confirmada!', 'Tu cuenta quedó creada correctamente. Ingresa con tu correo y tu contraseña.');
+      }
+    };
+    Linking.getInitialURL().then(handle).catch(() => {});
+    const sub = Linking.addEventListener('url', (ev) => handle(ev && ev.url));
+    return () => sub.remove();
+  }, []);
+
   const submit = async () => {
     const e = email.trim().toLowerCase();
     if (!e || !password || (mode === 'register' && !name.trim())) {
@@ -147,7 +162,7 @@ export default function LoginScreen({ onLoggedIn, onOpenSettings }) {
       const r = mode === 'register' ? await auth.signUp(name.trim(), e, password) : await auth.signIn(e, password);
       if (r.needsConfirmation) {
         setMode('login');
-        Alert.alert('Confirma tu correo', `Te enviamos un correo a ${e}. Abre el link para confirmar tu cuenta y luego vuelve aquí e ingresa con tu contraseña.`);
+        Alert.alert('¡Cuenta creada! Falta confirmar tu correo', `Te enviamos un correo a ${e}. Abre el enlace para confirmar tu cuenta y luego vuelve aquí e ingresa con tu contraseña.`);
         return;
       }
       await onLoggedIn(r.token, r.user, { asAdmin: asAdmin && mode === 'login' });

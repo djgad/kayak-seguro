@@ -19,6 +19,8 @@ import { CHAT_RADIUS_KM, base64ToBytes, walkiePath } from './chatLogic';
 import { parseAdminLive, parseIsAdmin } from './adminLogic';
 import { rowToSpot, spotToRow } from './spotsLogic';
 import * as FS from 'expo-file-system/legacy';
+
+const CONFIRM_URL = 'https://djgad.github.io/kayak-seguro/cuenta-confirmada.html';
 import { mergeContactEmails, toContactPayload } from './contactLogic';
 import { getContactsCache, setContactsCache } from './storage';
 
@@ -119,7 +121,11 @@ async function authCall(promise) {
 
 export const auth = {
   async signUp(name, email, password) {
-    const data = await authCall(supabase.auth.signUp({ email, password, options: { data: { name } } }));
+    // v0.9: el enlace del correo de confirmación lleva a una página que muestra "Cuenta confirmada"
+    // (requiere GitHub Pages activo y esta dirección permitida en Supabase → Authentication → URL Configuration).
+    const data = await authCall(
+      supabase.auth.signUp({ email, password, options: { data: { name }, emailRedirectTo: CONFIRM_URL } }),
+    );
     if (!data.session) return { needsConfirmation: true, user: publicUser(data.user, name) };
     return { token: data.session.access_token, user: publicUser(data.user, name) };
   },

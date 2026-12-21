@@ -1,4 +1,4 @@
-// Interruptor "Música al zarpar" (preferencia local del teléfono; encendido por defecto).
+// Interruptor "Campanas al zarpar" (preferencia local del teléfono; encendido por defecto).
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Switch, Text, View } from 'react-native';
 import { colors } from '../theme';
@@ -20,9 +20,9 @@ export default function ZarpeMusicRow() {
   return (
     <View style={styles.row}>
       <View style={{ flex: 1 }}>
-        <Text style={styles.title}>Música al zarpar</Text>
+        <Text style={styles.title}>Campanas al zarpar</Text>
         <Text style={styles.sub}>
-          {on === false ? 'Apagada: el zarpe se marca sin música.' : 'Una tonada marinera corta al marcar Zarpar (respeta el modo silencio).'}
+          {on === false ? 'Apagadas: el zarpe se marca sin sonido.' : 'Un toque de campanas de a bordo al marcar Zarpar (respeta el modo silencio).'}
         </Text>
       </View>
       <Switch
@@ -32,7 +32,7 @@ export default function ZarpeMusicRow() {
         trackColor={{ true: colors.green, false: colors.border }}
         thumbColor={colors.white}
         style={styles.switch}
-        accessibilityLabel="Música al zarpar"
+        accessibilityLabel="Campanas al zarpar"
       />
     </View>
   );

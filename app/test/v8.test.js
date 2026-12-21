@@ -36,3 +36,15 @@ test('pickRelease sólo acepta el APK del repositorio', () => {
   assert.strictEqual(U.pickRelease({ ...ok, draft: true }, repo), null);
   assert.strictEqual(U.formatMB(102675938), '98 MB');
 });
+
+test('v0.9: capturas en el mapa con forma de pez según especie y ficha de datos', () => {
+  const M = require('../src/catchMarkers.js');
+  const m = M.catchToMarker({ species: 'Lenguado', lat: -33, lon: -71.6, sizeCm: 42, weightKg: 1.5, released: true, note: 'con jibia', t: '2026-12-20T15:00:00Z' });
+  assert.strictEqual(m.shape, 'flat');
+  assert.strictEqual(m.species, 'Lenguado');
+  const keys = m.details.map((d) => d[0]);
+  assert.deepStrictEqual(keys, ['Fecha', 'Largo', 'Peso', 'Devuelto al mar', 'Nota']);
+  assert.strictEqual(m.details[2][1], '1,5 kg');
+  assert.strictEqual(M.catchToMarker({ species: 'Jurel', lat: 1, lon: 1 }).shape, 'torpedo');
+  assert.strictEqual(M.catchToMarker({ species: 'Congrio', lat: 1, lon: 1 }).shape, 'eel');
+});

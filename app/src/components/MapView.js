@@ -35,6 +35,14 @@ const MAP_CSS = `
   .fish { width: 30px; height: 30px; border-radius: 50%; border: 3px solid #fff; box-sizing: border-box;
     font: 900 12px/24px sans-serif; color: #fff; text-align: center; box-shadow: 0 0 0 2px rgba(11,37,69,.85); }
   .fish-pending { border-style: dashed; opacity: 0.8; }
+  .fishic { width: 44px; height: 28px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
+  .fishic.fish-pending { opacity: .65; }
+  .cpop { font: 14px sans-serif; color: #0B2545; min-width: 190px; }
+  .cpop .ch { display: flex; align-items: center; gap: 6px; border-bottom: 3px solid; padding-bottom: 4px; margin-bottom: 6px; font-size: 16px; }
+  .cpop table { border-collapse: collapse; width: 100%; }
+  .cpop td { padding: 2px 4px; vertical-align: top; }
+  .cpop td.k { color: #5F6E84; font-weight: 700; white-space: nowrap; }
+  .cpop .priv { color: #5F6E84; font-size: 12px; font-style: italic; margin-top: 6px; }
   .legend { background: rgba(255,255,255,.92); border-radius: 10px; padding: 6px 8px; font: 700 13px sans-serif;
     color: #0B2545; box-shadow: 0 1px 4px rgba(0,0,0,.35); max-width: 150px; }
   .legend .row { display: flex; align-items: center; margin: 2px 0; white-space: nowrap; }
@@ -197,13 +205,29 @@ const MAP_SCRIPT = `(function () {
   }
 
   // Capturas (privadas) con color y sigla por especie + leyenda con las especies presentes.
+  // v0.9: silueta de pez (vista de lado) según la especie
+  function fishSvg(shape, col) {
+    var body, tail, extra = '';
+    if (shape === 'torpedo') { body = '<path d="M4 14 C10 7 26 7 34 14 C26 21 10 21 4 14 Z"/>'; tail = '<path d="M33 14 L43 6 L40 14 L43 22 Z"/>'; extra = '<path d="M16 8 L20 4 L23 8 Z"/>'; }
+    else if (shape === 'slim') { body = '<path d="M3 14 C10 10 27 10 35 14 C27 18 10 18 3 14 Z"/>'; tail = '<path d="M34 14 L42 9 L42 19 Z"/>'; extra = '<rect x="8" y="13.3" width="22" height="1.4" fill="#fff" opacity=".7"/>'; }
+    else if (shape === 'flat') { body = '<ellipse cx="19" cy="14" rx="15" ry="10"/>'; tail = '<path d="M33 14 L42 8 L42 20 Z"/>'; extra = '<path d="M6 7 Q19 1 32 7 M6 21 Q19 27 32 21" stroke="' + col + '" stroke-width="2" fill="none"/>'; }
+    else if (shape === 'eel') { body = '<path d="M3 15 C8 9 13 19 19 13 C25 7 30 17 36 12 L42 10 L40 15 L42 19 L36 17 C30 22 25 12 19 18 C13 24 8 14 3 17 Z"/>'; tail = ''; }
+    else if (shape === 'deep') { body = '<path d="M4 14 C8 3 26 3 32 14 C26 25 8 25 4 14 Z"/>'; tail = '<path d="M31 14 L42 6 L42 22 Z"/>'; extra = '<path d="M14 4 L20 1 L24 5 Z"/>'; }
+    else { body = '<path d="M4 14 C9 5 25 5 33 14 C25 23 9 23 4 14 Z"/>'; tail = '<path d="M32 14 L42 7 L42 21 Z"/>'; extra = '<path d="M15 6 L19 2 L23 6 Z"/>'; }
+    return '<svg viewBox="0 0 44 28" width="44" height="28"><g fill="' + col + '" stroke="#fff" stroke-width="1.6" stroke-linejoin="round">' + tail + body + '</g>' + extra +
+      '<circle cx="9" cy="12.5" r="2.2" fill="#fff"/><circle cx="9" cy="12.5" r="1.1" fill="#0B2545"/></svg>';
+  }
+
   function setCatches(list, leg) {
     catchLayer.clearLayers();
     (list || []).forEach(function (c) {
       if (typeof c.lat !== 'number') return;
-      var html = '<div class="fish' + (c.pending ? ' fish-pending' : '') + '" style="background:' + safeColor(c.color) + '">' + esc(c.short || '🐟') + '</div>';
-      var m = L.marker([c.lat, c.lon], { icon: L.divIcon({ className: '', html: html, iconSize: [30, 30], iconAnchor: [15, 15] }) });
-      m.bindPopup('<b>' + esc(c.label || 'Captura') + '</b>' + (c.sub ? '<br/>' + esc(c.sub) : '') + '<br/><i>Privado: sólo lo ves tú</i>');
+      var col = safeColor(c.color);
+      var html = '<div class="fishic' + (c.pending ? ' fish-pending' : '') + '">' + fishSvg(c.shape, col) + '</div>';
+      var m = L.marker([c.lat, c.lon], { icon: L.divIcon({ className: '', html: html, iconSize: [44, 28], iconAnchor: [22, 14] }) });
+      var rows = (c.details || []).map(function (d) { return '<tr><td class="k">' + esc(d[0]) + '</td><td>' + esc(d[1]) + '</td></tr>'; }).join('');
+      m.bindPopup('<div class="cpop"><div class="ch" style="border-color:' + col + '">' + fishSvg(c.shape, col) + '<b>' + esc(c.species || c.label || 'Captura') + '</b></div>' +
+        (rows ? '<table>' + rows + '</table>' : (c.sub ? esc(c.sub) : '')) + '<div class="priv">Privado: sólo lo ves tú</div></div>', { maxWidth: 260 });
       catchLayer.addLayer(m);
     });
     if (leg && leg.length) {

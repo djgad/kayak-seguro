@@ -843,7 +843,7 @@ export default function App() {
   // Aviso "+N XP" tras guardar una captura sin medalla nueva
   useEffect(() => {
     if (!xpToast) return undefined;
-    const t = setTimeout(() => setXpToast(null), 3500);
+    const t = setTimeout(() => setXpToast(null), xpToast.length > 40 ? 6000 : 3500);
     return () => clearTimeout(t);
   }, [xpToast]);
 
@@ -1007,7 +1007,9 @@ export default function App() {
     await applyTrip(t);
     await beginTracking(t);
     setScreen('trip');
+    // v0.9: campanas de a bordo (1 s) y mensaje de buena suerte
     playZarpeMusic();
+    setXpToast('⛵ ¡Buena suerte en tu pesca! Recuerda confirmar tu llegada a tierra.');
   };
 
   const whatsappFallback = () => {
@@ -1816,11 +1818,6 @@ export default function App() {
             <Text style={styles.toastText}>{xpToast}</Text>
           </View>
         ) : null}
-        {zarpeMusic.playing ? (
-          <Pressable onPress={zarpeMusic.stop} style={styles.musicBtn} accessibilityRole="button" accessibilityLabel="Silenciar la música">
-            <Text style={styles.musicText}>🔇 Silenciar música</Text>
-          </Pressable>
-        ) : null}
         {showDrawer ? (
           <Drawer
             open={drawerOpen}
@@ -1938,12 +1935,13 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     bottom: 110,
     backgroundColor: colors.navy,
-    borderRadius: 999,
+    borderRadius: 22,
+    maxWidth: '90%',
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderWidth: 2,
     borderColor: colors.orange,
     elevation: 10,
   },
-  toastText: { color: colors.white, fontSize: 16, fontWeight: '700' },
+  toastText: { color: colors.white, fontSize: 16, fontWeight: '700', textAlign: 'center' },
 });
