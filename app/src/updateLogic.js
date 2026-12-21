@@ -54,3 +54,9 @@ export function isNewer(release, currentVersion, currentBuild) {
 export function formatMB(bytes) {
   return typeof bytes === 'number' && bytes > 0 ? `${(bytes / 1048576).toFixed(0)} MB` : '';
 }
+
+// v0.9.4: ¿se muestra el aviso de la cabecera? Sólo si hay versión nueva y no se descartó ESA versión.
+export function showUpdateBadge(check, dismissedTag) {
+  if (!check || !check.available || !check.release) return false;
+  return !dismissedTag || dismissedTag !== check.release.tag;
+}

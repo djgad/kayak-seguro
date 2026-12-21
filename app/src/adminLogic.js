@@ -73,6 +73,10 @@ function drawerItems(ctx = {}) {
     { id: 'config', icon: '⚙️', label: 'Configuración', section: 'Ayuda' },
   ];
   if (ctx.isAdmin) items.push({ id: 'admin', icon: '🛡️', label: 'Modo administrador', section: 'Ayuda' });
+  // v1.0: extras bloqueados al terminar la prueba (la seguridad nunca)
+  if (Array.isArray(ctx.lockedIds) && ctx.lockedIds.length) {
+    for (const it of items) if (ctx.lockedIds.includes(it.id)) it.locked = true;
+  }
   items.push({ id: 'logout', icon: '🔑', label: 'Cerrar sesión', section: 'Sesión' });
   items.push({ id: 'salir', icon: '🚪', label: 'Salir de la aplicación', section: 'Sesión', danger: true });
   return items;

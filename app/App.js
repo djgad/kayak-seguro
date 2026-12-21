@@ -39,6 +39,9 @@ import { listZones, rangesOfZones } from './src/tiles';
 import { addSosAlarmListener, startSosAlarm, stopSosAlarm } from './src/sosAlarm';
 import { sendEmergencySms } from './src/smsAlert';
 import { checkForUpdate, downloadAndInstall, selfUpdateEnabled, updateQuestion } from './src/updater';
+import { showUpdateBadge } from './src/updateLogic';
+import { LOCKED_MENU, isMenuLocked, isScreenLocked } from './src/accessLogic';
+import SubscriptionScreen from './src/screens/SubscriptionScreen';
 import { playZarpeMusic, useZarpeMusicPlaying } from './src/zarpeMusic';
 // v0.5
 import { cachedConditions, fetchConditions, quickPoint } from './src/conditions';
@@ -594,29 +597,61 @@ export default function App() {
     return () => clearInterval(iv);
   }, [token, appActive, refreshConditions]);
 
-  // v0.8: al abrir la app (sin zarpe activo) revisa una vez si hay una versión nueva publicada en GitHub
-  const updateChecked = useRef(false);
+  // v1.0: prueba gratis de 15 días y suscripción. Sin datos no se bloquea nada.
+  const [access, setAccess] = useState(null);
+  const accessRef = useRef(null);
+  accessRef.current = access;
   useEffect(() => {
-    if (!token || !selfUpdateEnabled || updateChecked.current) return undefined;
-    const tm = setTimeout(() => {
-      if (tripRef.current) return; // en el mar no se interrumpe
-      updateChecked.current = true;
-      checkForUpdate()
-        .then((r) => {
-          if (!r.available || tripRef.current) return;
-          Alert.alert('Actualización disponible', updateQuestion(r.release), [
-            { text: 'Más tarde', style: 'cancel' },
-            {
-              text: 'Actualizar',
-              onPress: () =>
-                downloadAndInstall(r.release).catch((e) => Alert.alert('Actualización', `${e.message}\n\nTambién puedes actualizar desde Ajustes → Actualizaciones.`)),
-            },
-          ]);
-        })
-        .catch(() => {});
+    if (!token || !appActive) return undefined;
+    let alive = true;
+    api
+      .access()
+      .then((a) => alive && setAccess(a))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [token, appActive, userId]);
+
+  // v0.9.4: aviso pequeño en la cabecera cuando hay una versión nueva (en vez de una ventana que interrumpe).
+  // Se revisa al abrir y cada 6 h con la app en primer plano; la "×" lo oculta hasta la siguiente versión.
+  const [updateInfo, setUpdateInfo] = useState(null);
+  const lastUpdateCheck = useRef(0);
+  useEffect(() => {
+    if (!token || !selfUpdateEnabled || !appActive) return undefined;
+    if (Date.now() - lastUpdateCheck.current < 6 * 3600 * 1000) return undefined;
+    const tm = setTimeout(async () => {
+      lastUpdateCheck.current = Date.now();
+      try {
+        const r = await checkForUpdate();
+        const dismissed = await storage.getUpdateDismissed().catch(() => null);
+        setUpdateInfo(showUpdateBadge(r, dismissed) ? r.release : null);
+      } catch {}
     }, 8000);
     return () => clearTimeout(tm);
-  }, [token]);
+  }, [token, appActive]);
+
+  const onUpdatePress = () => {
+    const rel = updateInfo;
+    if (!rel) return;
+    const atSea = !!tripRef.current;
+    Alert.alert(
+      'Actualización disponible',
+      `${updateQuestion(rel)}${atSea ? '\n\nEstás en el mar: puedes actualizar al volver. El zarpe sigue vigilado mientras tanto.' : ''}`,
+      [
+        { text: 'Más tarde', style: 'cancel' },
+        {
+          text: 'Actualizar',
+          onPress: () =>
+            downloadAndInstall(rel).catch((e) => Alert.alert('Actualización', `${e.message}\n\nTambién puedes actualizar desde Ajustes → Actualizaciones.`)),
+        },
+      ],
+    );
+  };
+  const onUpdateDismiss = () => {
+    if (updateInfo) storage.setUpdateDismissed(updateInfo.tag).catch(() => {});
+    setUpdateInfo(null);
+  };
 
   // ¿Es administrador? (kayak_is_admin). Si falla, el menú no muestra el modo administrador.
   useEffect(() => {
@@ -1240,7 +1275,8 @@ export default function App() {
 
   const openSub = (name, from) => {
     setSubReturn(from);
-    setScreen(name);
+    // v1.0: al terminar la prueba, los extras llevan a la pantalla de suscripción (la seguridad nunca se bloquea)
+    setScreen(isScreenLocked(name, accessRef.current) ? 'subscription' : name);
   };
   const closeSub = () => setScreen(subReturn === 'trip' && tripRef.current ? 'trip' : 'dashboard');
 
@@ -1673,6 +1709,8 @@ export default function App() {
         onSpotTap={onSpotTap}
       />
     );
+  } else if (screen === 'subscription') {
+    content = <SubscriptionScreen access={access} onBack={closeSub} />;
   } else if (screen === 'tides') {
     content = (
       <TidesScreen
@@ -1825,6 +1863,9 @@ export default function App() {
             onlineText={onlineBadgeText(online)}
             online={online}
             onConditionsPress={showConditions}
+            update={updateInfo}
+            onUpdatePress={onUpdatePress}
+            onUpdateDismiss={onUpdateDismiss}
           />
         ) : null}
         <View style={styles.content}>{content}</View>
@@ -1844,6 +1885,7 @@ export default function App() {
             unread={chatUnread}
             current={menuCurrent}
             levelText={`🏅 Nivel ${game.level} · ${game.rank}`}
+            lockedIds={LOCKED_MENU.filter((id) => isMenuLocked(id, access))}
           />
         ) : null}
       </TutorialProvider>

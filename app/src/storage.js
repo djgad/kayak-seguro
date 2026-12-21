@@ -164,6 +164,9 @@ export async function getTutorialDone() {
 export async function setTutorialDone() {
   await AsyncStorage.setItem(K.tutorialDone, '1');
 }
+// v0.9.4: aviso de actualización en la cabecera descartado hasta la siguiente versión (guarda el tag descartado)
+export const getUpdateDismissed = async () => (await AsyncStorage.getItem('ks.updateDismissed')) || null;
+export const setUpdateDismissed = (tag) => AsyncStorage.setItem('ks.updateDismissed', String(tag || ''));
 // v0.9.3: el tutorial se recuerda por cuenta (no por teléfono)
 export async function getTutorialDoneFor(uid) {
   if (!uid) return false;

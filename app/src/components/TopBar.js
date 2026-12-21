@@ -108,7 +108,7 @@ function gnssChip(raw, nowMs = Date.now()) {
   return { value, tone: g.tone, text: plain, detail: g.detail };
 }
 
-export default function TopBar({ onMenu, menuBadge, conditions, conditionsLoading, onlineText, online, onConditionsPress }) {
+export default function TopBar({ onMenu, menuBadge, conditions, conditionsLoading, onlineText, online, onConditionsPress, update, onUpdatePress, onUpdateDismiss }) {
   const menuTarget = useTutorialTarget('top.menu');
   const barTarget = useTutorialTarget('top.bar');
   const { width } = useWindowDimensions();
@@ -235,6 +235,28 @@ export default function TopBar({ onMenu, menuBadge, conditions, conditionsLoadin
           </Pressable>
         </View>
         <LiveClock compact={!wide} />
+        {update ? (
+          <View style={styles.updPill}>
+            <Pressable
+              onPress={onUpdatePress}
+              hitSlop={6}
+              style={({ pressed }) => [styles.updMain, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel={`Actualización disponible, versión ${update.version}. Toca para instalar`}
+            >
+              <Text style={styles.updText}>⬇ {update.version}</Text>
+            </Pressable>
+            <Pressable
+              onPress={onUpdateDismiss}
+              hitSlop={8}
+              style={styles.updClose}
+              accessibilityRole="button"
+              accessibilityLabel="Ocultar el aviso de actualización hasta la próxima versión"
+            >
+              <Text style={styles.updCloseText}>×</Text>
+            </Pressable>
+          </View>
+        ) : null}
         <View style={styles.spacer} />
         {wide ? conditionsChips : null}
         {statusChips}
@@ -249,6 +271,12 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 48 },
   row2: { flexDirection: 'row', justifyContent: 'flex-end', minHeight: 26, marginTop: -2 },
   spacer: { flex: 1, minWidth: 4 },
+  // v0.9.4: aviso de actualización (pequeño, junto a la hora)
+  updPill: { flexDirection: 'row', alignItems: 'center', marginLeft: 6, borderRadius: 14, backgroundColor: '#FF8A00', overflow: 'hidden' },
+  updMain: { paddingLeft: 9, paddingRight: 4, paddingVertical: 4 },
+  updText: { color: '#0B2545', fontWeight: '800', fontSize: 13 },
+  updClose: { paddingHorizontal: 7, paddingVertical: 4, borderLeftWidth: 1, borderLeftColor: 'rgba(11,37,69,0.25)' },
+  updCloseText: { color: '#0B2545', fontWeight: '800', fontSize: 15, lineHeight: 16 },
   menuBtn: {
     width: 44,
     height: 44,

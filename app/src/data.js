@@ -17,6 +17,8 @@ import {
 import { createWeather } from './weatherLogic';
 import { CHAT_RADIUS_KM, base64ToBytes, walkiePath } from './chatLogic';
 import { parseAdminLive, parseIsAdmin } from './adminLogic';
+import { parseTelegramLinks } from './telegramLogic';
+import { parseAccess } from './accessLogic';
 import { rowToSpot, spotToRow } from './spotsLogic';
 import * as FS from 'expo-file-system/legacy';
 
@@ -368,6 +370,28 @@ export const api = {
   // Deja de mostrar los mensajes de quien escribió ese mensaje → { ok, blocked }
   chatBlockAuthor: (messageId) => rpc('chat_block_author', { p_message_id: messageId }),
   chatUnblockAll: () => rpc('chat_unblock_all'),
+
+  // ---------- v0.9.4: alertas automáticas por Telegram ----------
+  // { bot: 'NombreBot' | null, contacts: [{ name, phone, code, linked }] }
+  async telegramLinks() {
+    const r = await rpc('telegram_contact_links');
+    return parseTelegramLinks(r);
+  },
+  // Administrador: action 'status' | 'setup' | 'test' (Edge Function telegram-setup)
+  async telegramAdmin(action) {
+    ensure();
+    const { data, error } = await supabase.functions.invoke('telegram-setup', { body: { action } });
+    if (error) throw new ApiError((error && error.message) || 'No se pudo contactar al servidor.', error && error.context && error.context.status);
+    return data || {};
+  },
+
+  // ---------- v1.0: prueba gratis y suscripción ----------
+  async access() {
+    return parseAccess(await rpc('kayak_access'));
+  },
+  async adminSetSubscription(email, months) {
+    return rpc('admin_set_subscription', { p_email: email, p_months: months });
+  },
 
   // ---------- v0.5: modo administrador ----------
   async isAdmin() {

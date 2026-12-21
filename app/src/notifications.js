@@ -135,6 +135,23 @@ export async function scheduleTripAlarms(trip) {
         }),
       );
     }
+    // v0.9.4: último aviso fuerte 5 min antes (por si se quedó dormido): después el teléfono y el servidor avisan solos
+    const lastCall = new Date(eta.getTime() - 5 * 60000);
+    if (lastCall.getTime() > now + 5000 && lastCall.getTime() > alarmAt.getTime() + 60000) {
+      ids.push(
+        await Notifications.scheduleNotificationAsync({
+          content: {
+            title: '⚠️ En 5 minutos avisaremos a tus contactos',
+            body: 'Aún no confirmas que estás bien. Abre Kayak Seguro y confirma, o se enviará el aviso de emergencia por SMS y Telegram.',
+            sound: 'default',
+            priority: Notifications.AndroidNotificationPriority.MAX,
+            vibrate: [0, 800, 300, 800, 300, 800],
+            data: { kind: 'alarm', tripId: trip.id },
+          },
+          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: lastCall, channelId: ALARM_CHANNEL },
+        }),
+      );
+    }
     if (eta.getTime() > now + 5000) {
       ids.push(
         await Notifications.scheduleNotificationAsync({

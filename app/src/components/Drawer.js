@@ -17,7 +17,7 @@ const TRIP_PILL = {
   emergency: { text: '🆘 Emergencia activa', bg: 'rgba(255,90,95,0.30)', fg: '#FFD0D2' },
 };
 
-export default function Drawer({ open, onClose, onSelect, user, trip, isAdmin, unread, current, levelText }) {
+export default function Drawer({ open, onClose, onSelect, user, trip, isAdmin, unread, current, levelText, lockedIds }) {
   const win = useWindowDimensions();
   const width = Math.min(340, Math.round(win.width * 0.86));
   const anim = useRef(new Animated.Value(0)).current;
@@ -45,7 +45,7 @@ export default function Drawer({ open, onClose, onSelect, user, trip, isAdmin, u
   }, [open, onClose]);
 
   if (!mounted) return null;
-  const groups = groupBySection(drawerItems({ trip, isAdmin, unread }));
+  const groups = groupBySection(drawerItems({ trip, isAdmin, unread, lockedIds }));
   const translateX = anim.interpolate({ inputRange: [0, 1], outputRange: [-width - 20, 0] });
   const name = (user && user.name) || 'Kayakista';
   const pill = trip ? TRIP_PILL[trip.status] || TRIP_PILL.active : null;
@@ -105,6 +105,7 @@ export default function Drawer({ open, onClose, onSelect, user, trip, isAdmin, u
                     <Text style={[styles.label, on && styles.labelOn, it.danger && styles.labelDanger]} numberOfLines={1}>
                       {it.label}
                     </Text>
+                    {it.locked ? <Text style={styles.lock}>🔒</Text> : null}
                     <CountBadge value={it.badge} />
                   </Pressable>
                 );
@@ -119,6 +120,7 @@ export default function Drawer({ open, onClose, onSelect, user, trip, isAdmin, u
 }
 
 const styles = StyleSheet.create({
+  lock: { fontSize: 15, marginLeft: 6 },
   backdrop: { backgroundColor: 'rgba(3,10,22,0.6)' },
   panel: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: colors.card, elevation: 16, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 12 },
   // Fondo oscuro sólido bajo el degradado: el encabezado completo queda siempre oscuro.

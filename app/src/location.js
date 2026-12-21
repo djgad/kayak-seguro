@@ -10,7 +10,9 @@ import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { api } from './data';
-import { enqueuePoints, peekQueue, dropFromQueue, getStoredTrip } from './storage';
+import { enqueuePoints, peekQueue, dropFromQueue, getStoredTrip, getUser } from './storage';
+import { sendEmergencySms } from './smsAlert';
+import { localEmergencyDue } from './smsLogic';
 import { locationToPoint, chunk } from './logic';
 import { colors } from './theme';
 
@@ -78,12 +80,26 @@ async function handleLocations(locations) {
   }
   const points = locations.map(locationToPoint).filter((p) => typeof p.lat === 'number' && typeof p.lon === 'number');
   if (!points.length) return;
+  // v0.9.4: temporizador local. Si venció la hora sin confirmar, el teléfono envía solo el SMS de emergencia
+  // (sin internet ni servidor). El registro de SMS evita repetirlo cuando después llega el aviso del servidor.
+  checkLocalDeadline(points[points.length - 1]).catch(() => {});
   points.forEach((p) => pointListeners.forEach((fn) => fn(p)));
   if (!tripId) return;
   const n = await enqueuePoints(tripId, points);
   // El contador "pendientes" sólo se muestra si el último envío falló (normalmente la cola se vacía sola)
   if (lastFlushFailed) notifyQueue(n);
   flushQueueThrottled();
+}
+
+let lastDeadlineCheck = 0;
+async function checkLocalDeadline(point) {
+  if (Date.now() - lastDeadlineCheck < 15000) return;
+  lastDeadlineCheck = Date.now();
+  const trip = await getStoredTrip();
+  const reason = localEmergencyDue(trip, Date.now());
+  if (!reason) return;
+  const user = await getUser().catch(() => null);
+  await sendEmergencySms({ user, trip, position: point, reason });
 }
 
 // ---- Cola offline ----

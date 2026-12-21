@@ -7,6 +7,7 @@ import { api } from '../data';
 import { formatPhone, normalizePhone } from '../logic';
 import { normalizeEmail } from '../contactLogic';
 import { prepareSmsAlerts } from '../smsAlert';
+import TelegramContacts from '../components/TelegramContacts';
 
 const MAX_CONTACTS = 5;
 
@@ -82,7 +83,7 @@ export default function ContactsScreen({ contacts: initial, onBack, onSaved }) {
       <Header title="Contactos de emergencia" onBack={onBack} />
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <Text style={styles.p}>
-          Si activas SOS o no confirmas tu regreso a la hora estimada de arribo, cada contacto recibe un SMS automático desde tu teléfono y un WhatsApp con tu última posición en UTM y el link a tu ruta completa. Si le agregas un correo, también recibe un correo con la ruta.
+          Si activas SOS o no confirmas tu regreso a la hora estimada de arribo, cada contacto recibe solo, sin que toques nada, un SMS desde tu teléfono y un aviso por Telegram con tu última posición en UTM y el link a tu ruta. El aviso de Telegram sale del servidor aunque tu teléfono se moje o se apague.
         </Text>
 
         {contacts.map((c, i) =>
@@ -98,6 +99,8 @@ export default function ContactsScreen({ contacts: initial, onBack, onSaved }) {
             </Card>
           ),
         )}
+
+        {editing === null && contacts.length ? <TelegramContacts contactsKey={contacts.map((c) => c.phone).join(',')} /> : null}
 
         {editing !== null ? (
           <Card style={styles.editCard}>

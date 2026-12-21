@@ -173,7 +173,30 @@ function pruneSmsLog(log) {
   return Object.fromEntries(entries);
 }
 
+// v0.9.4 — Temporizador LOCAL (en el teléfono, sin internet ni servidor): lo revisa la tarea de ubicación en segundo
+// plano (servicio en primer plano, corre cada ~5 s aunque la pantalla esté apagada). Mismas reglas que el vigilante:
+// sin confirmar a la hora de arribo -> 'no_confirmo'; confirmó que vuelve y no llegó al plazo -> 'no_llego'.
+// Devuelve el motivo o null.
+const LOCAL_RETURN_GRACE_MS = 30 * 60 * 1000;
+function localEmergencyDue(trip, nowMs = Date.now()) {
+  if (!trip || !trip.id) return null;
+  const t = (v) => {
+    const n = v ? new Date(v).getTime() : NaN;
+    return Number.isFinite(n) ? n : null;
+  };
+  const eta = t(trip.eta);
+  if (trip.status === 'active' || trip.status === 'alarm') {
+    return eta !== null && nowMs >= eta ? 'no_confirmo' : null;
+  }
+  if (trip.status === 'returning') {
+    const dl = t(trip.returnDeadline) ?? (eta !== null ? eta + LOCAL_RETURN_GRACE_MS : null);
+    return dl !== null && nowMs >= dl ? 'no_llego' : null;
+  }
+  return null;
+}
+
 module.exports = {
+  localEmergencyDue,
   MAX_SEGMENTS,
   RETRY_AFTER_MS,
   MAX_TRIES,
