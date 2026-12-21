@@ -1,4 +1,9 @@
 // Paleta marina de alto contraste, pensada para leerse a pleno sol y usarse con manos mojadas.
+// v0.8 — modo nocturno: applyTheme() (llamado desde src/Root.js antes de cargar App.js) cambia estos objetos
+// en el lugar. Las claves de siempre siguen funcionando (colors.white sigue siendo blanco, etc.).
+import { StyleSheet } from 'react-native';
+import { DARK_COLORS, DARK_GRADIENTS, LIGHT_EXTRA, darkenStyles, normalizeThemePref, resolveScheme } from './themeLogic';
+
 export const colors = {
   navy: '#0B2545',
   navyDark: '#071A33',
@@ -34,6 +39,7 @@ export const colors = {
   whatsapp: '#107C41', // verde WhatsApp oscurecido: texto blanco a 5,3:1
   whatsappDark: '#0C6A37',
   star: '#E0B000', // estrellas de "Mis puntos"
+  ...LIGHT_EXTRA,
 };
 
 // v0.8 — diseño más liviano: textos y botones algo menores, aprovechando mejor la pantalla.
@@ -100,3 +106,39 @@ export const shadowSoft = {
   shadowRadius: 3,
   shadowOffset: { width: 0, height: 1 },
 };
+
+// ---------- v0.8: modo nocturno ----------
+export const themeInfo = { pref: 'auto', scheme: 'light', system: null };
+
+let styleSheetPatched = false;
+function patchStyleSheetForDark() {
+  if (styleSheetPatched) return;
+  styleSheetPatched = true;
+  const original = StyleSheet.create;
+  StyleSheet.create = (obj) => original.call(StyleSheet, darkenStyles(obj));
+}
+
+// Llamar UNA vez al arrancar, antes de cargar las pantallas (ver src/Root.js).
+export function applyTheme(pref, systemScheme) {
+  const p = normalizeThemePref(pref);
+  const scheme = resolveScheme(p, systemScheme);
+  themeInfo.pref = p;
+  themeInfo.system = systemScheme || null;
+  themeInfo.scheme = scheme;
+  if (scheme === 'dark') {
+    Object.assign(colors, DARK_COLORS);
+    Object.assign(gradients, DARK_GRADIENTS);
+    patchStyleSheetForDark();
+  }
+  toneColors.ok.bg = colors.greenSoft;
+  toneColors.ok.fg = scheme === 'dark' ? colors.successText : colors.green;
+  toneColors.warn.bg = colors.amberSoft;
+  toneColors.warn.fg = colors.amberText;
+  toneColors.danger.bg = colors.redSoft;
+  toneColors.danger.fg = scheme === 'dark' ? colors.dangerText : colors.red;
+  toneColors.muted.bg = colors.chipMuted;
+  toneColors.muted.fg = colors.textSoft;
+  return scheme;
+}
+
+export const isDark = () => themeInfo.scheme === 'dark';

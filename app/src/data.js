@@ -334,6 +334,13 @@ export const api = {
     return url;
   },
 
+  // ---------- v0.8: reportar / bloquear en el chat (migración 0009; exigido por Google Play) ----------
+  // messageId = id que entrega chatNearby. Errores: 404 mensaje borrado, 400 propio, 429 demasiados reportes.
+  chatReport: (messageId, reason) => rpc('chat_report', { p_message_id: messageId, p_reason: reason || null }),
+  // Deja de mostrar los mensajes de quien escribió ese mensaje → { ok, blocked }
+  chatBlockAuthor: (messageId) => rpc('chat_block_author', { p_message_id: messageId }),
+  chatUnblockAll: () => rpc('chat_unblock_all'),
+
   // ---------- v0.5: modo administrador ----------
   async isAdmin() {
     return parseIsAdmin(await rpc('kayak_is_admin'));
@@ -388,7 +395,40 @@ export const api = {
     await run(supabase.from('fishing_spots').delete().eq('id', id));
     return { ok: true };
   },
+
+  // ---------- v0.8: eliminar mi cuenta (obligatorio en Google Play) ----------
+  // Borra los audios del walkie-talkie (Storage), luego todos los datos y la cuenta (RPC delete_my_account,
+  // migración 0007) y cierra la sesión en este teléfono. Después la pantalla debe llamar storage.clearSession().
+  // Devuelve { ok, deleted: {tabla: filas}, audiosRemoved }. Errores: ApiError (0 = sin conexión).
+  async deleteMyAccount() {
+    const uid = await currentUserId();
+    const audiosRemoved = await removeMyWalkieAudios(uid);
+    const res = await rpc('delete_my_account');
+    await setContactsCache(null).catch(() => {});
+    await auth.signOut();
+    return { ok: true, deleted: (res && res.deleted) || {}, audiosRemoved };
+  },
 };
+
+export const deleteMyAccount = () => api.deleteMyAccount();
+
+// Borra walkie/<uid>/* con la API de Storage (la base no puede borrar los archivos, sólo su registro).
+// Si falla (sin política de borrado o sin señal) se sigue: delete_my_account borra igual los registros.
+async function removeMyWalkieAudios(uid) {
+  let removed = 0;
+  try {
+    for (let round = 0; round < 50; round++) {
+      const { data, error } = await supabase.storage.from('walkie').list(uid, { limit: 100, offset: 0 });
+      if (error || !data || !data.length) break;
+      const paths = data.filter((f) => f && f.name && f.id !== null).map((f) => `${uid}/${f.name}`);
+      if (!paths.length) break;
+      const r = await supabase.storage.from('walkie').remove(paths);
+      if (r.error || !r.data || !r.data.length) break;
+      removed += r.data.length;
+    }
+  } catch {}
+  return removed;
+}
 
 const signedCache = new Map();
 

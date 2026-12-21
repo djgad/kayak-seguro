@@ -5,6 +5,9 @@ import { BigButton, Chip, Field } from './ui';
 import { colors, sizes } from '../theme';
 import { SPECIES, parseCatchForm } from '../logic';
 
+// v0.9: las ventanas también funcionan con el teléfono horizontal (en iOS el Modal es vertical por defecto)
+const ORIENTATIONS = ['portrait', 'landscape'];
+
 export default function CatchForm({ visible, onCancel, onSave, saving, positionText, shareCatches }) {
   const [species, setSpecies] = useState('');
   const [other, setOther] = useState('');
@@ -34,7 +37,7 @@ export default function CatchForm({ visible, onCancel, onSave, saving, positionT
   };
 
   return (
-    <Modal visible={!!visible} animationType="slide" onRequestClose={onCancel}>
+    <Modal visible={!!visible} animationType="slide" onRequestClose={onCancel} supportedOrientations={ORIENTATIONS}>
       <View style={styles.header}>
         <Text style={styles.title}>Registrar captura</Text>
       </View>
@@ -74,7 +77,7 @@ export default function CatchForm({ visible, onCancel, onSave, saving, positionT
 const styles = StyleSheet.create({
   header: { backgroundColor: colors.navy, padding: sizes.pad, paddingTop: 40 },
   title: { color: colors.white, fontSize: 19, fontWeight: '700' },
-  body: { padding: sizes.pad, paddingBottom: 40, backgroundColor: colors.bg },
+  body: { padding: sizes.pad, paddingBottom: 40, backgroundColor: colors.bg, flexGrow: 1 },
   private: { fontSize: sizes.fontSmall, fontWeight: '600', color: colors.sea, marginBottom: 8 },
   label: { fontSize: sizes.font, fontWeight: '600', color: colors.text, marginTop: 8, marginBottom: 6 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 },

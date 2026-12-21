@@ -5,6 +5,9 @@ import { BigButton, ButtonRow } from './ui';
 import { colors } from '../theme';
 import { emergencyReasonShort, emergencyReasonText, formatClock, formatCountdown, formatDistance, nearbyEmergencyTitle } from '../logic';
 
+// v0.9: las ventanas también funcionan con el teléfono horizontal (en iOS el Modal es vertical por defecto)
+const ORIENTATIONS = ['portrait', 'landscape'];
+
 const ALARM_PATTERN = [0, 800, 500, 800, 500, 800, 1500];
 
 function useLoopVibration(active, pattern) {
@@ -36,7 +39,7 @@ export function AlarmModal({ visible, mode, trip, now, onConfirm, onConfirmNewEt
     text = `${emergencyReasonText(trip.emergencyReason)} Se avisó a tus contactos de emergencia y a los kayakistas cercanos. Si estás bien, avísalo ahora.`;
   }
   return (
-    <Modal visible={visible} animationType="fade" transparent={false} onRequestClose={() => (emergency && onHide ? onHide() : null)} statusBarTranslucent>
+    <Modal visible={visible} animationType="fade" transparent={false} onRequestClose={() => (emergency && onHide ? onHide() : null)} statusBarTranslucent supportedOrientations={ORIENTATIONS}>
       <View style={[styles.full, { backgroundColor: emergency ? colors.red : colors.orange }]}>
         <ScrollView contentContainerStyle={styles.scroll}>
           <Text style={[styles.big, emergency && styles.light]}>{title}</Text>
@@ -114,7 +117,7 @@ export function EmergencyModal({ alert, onShowMap, onShowReport, onDismiss, onHi
   if (resolved) {
     const r = alert.resolved;
     return (
-      <Modal visible animationType="fade" onRequestClose={onDismiss} statusBarTranslucent>
+      <Modal visible animationType="fade" onRequestClose={onDismiss} statusBarTranslucent supportedOrientations={ORIENTATIONS}>
         <View style={[styles.full, { backgroundColor: colors.green }]}>
           <ScrollView contentContainerStyle={styles.scroll}>
             <Text style={[styles.tag, styles.light]}>EMERGENCIA RESUELTA</Text>
@@ -129,7 +132,7 @@ export function EmergencyModal({ alert, onShowMap, onShowReport, onDismiss, onHi
     );
   }
   return (
-    <Modal visible animationType="fade" onRequestClose={onDismiss} statusBarTranslucent>
+    <Modal visible animationType="fade" onRequestClose={onDismiss} statusBarTranslucent supportedOrientations={ORIENTATIONS}>
       <View style={[styles.full, { backgroundColor: colors.red }]}>
         <ScrollView contentContainerStyle={styles.scroll}>
           <Text style={[styles.tag, styles.light]}>KAYAKISTA CERCANO EN EMERGENCIA · {emergencyReasonShort(alert.reason).toUpperCase()}</Text>
@@ -163,7 +166,7 @@ export function ConnectionBadge({ connected, queued }) {
   return (
     <View style={[styles.conn, { backgroundColor: connected ? colors.greenSoft : colors.amberSoft }]}>
       <View style={[styles.dot, { backgroundColor: connected ? colors.green : colors.amber }]} />
-      <Text style={[styles.connText, { color: connected ? colors.green : '#8A5A00' }]}>
+      <Text style={[styles.connText, { color: connected ? colors.green : colors.amberText }]}>
         {connected ? 'Enviando puntos guardados' : 'Sin internet: tus posiciones se guardan y se envían después'}
         {queued > 0 ? ` (${queued} pendientes)` : ''}
       </Text>
@@ -173,7 +176,8 @@ export function ConnectionBadge({ connected, queued }) {
 
 const styles = StyleSheet.create({
   full: { flex: 1 },
-  scroll: { padding: 16, paddingTop: 56, paddingBottom: 40 },
+  // v0.9: ancho máximo centrado para que en horizontal los botones no queden de lado a lado de la pantalla
+  scroll: { padding: 16, paddingTop: 44, paddingBottom: 40, width: '100%', maxWidth: 680, alignSelf: 'center' },
   big: { fontSize: 28, fontWeight: '800', color: colors.navy, marginBottom: 12 },
   tag: { fontSize: 15, fontWeight: '700', letterSpacing: 1, marginBottom: 8 },
   text: { fontSize: 17, fontWeight: '500', color: colors.navy, marginBottom: 12, lineHeight: 24 },
@@ -181,9 +185,9 @@ const styles = StyleSheet.create({
   countdown: { fontSize: 30, fontWeight: '600', color: colors.navy, marginBottom: 14, fontVariant: ['tabular-nums'] },
   light: { color: colors.white },
   small: { fontSize: 14, marginTop: 12, fontWeight: '500' },
-  box: { backgroundColor: colors.white, borderRadius: 14, padding: 14, marginBottom: 14 },
+  box: { backgroundColor: colors.card, borderRadius: 14, padding: 14, marginBottom: 14 },
   boxLabel: { fontSize: 14, fontWeight: '600', color: colors.textSoft },
-  boxValue: { fontSize: 17, fontWeight: '700', color: colors.navy, marginTop: 4 },
+  boxValue: { fontSize: 17, fontWeight: '700', color: colors.text, marginTop: 4 },
   boxSmall: { fontSize: 14, color: colors.textSoft, marginTop: 4 },
   boxDistance: { fontSize: 18, fontWeight: '700', color: colors.red, marginTop: 8 },
   close: {

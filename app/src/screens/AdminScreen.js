@@ -1,7 +1,7 @@
 // v0.5 — Modo administrador (sólo cuentas con kayak_is_admin()): zarpes abiertos en tiempo real (cada 10 s),
 // mapa con todos los zarpes, usuarios en línea y zarpes de las últimas 24 h.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Dimensions, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Card, Header, SectionTitle } from '../components/ui';
 import Gradient from '../components/Gradient';
 import KayakMap from '../components/MapView';
@@ -44,6 +44,11 @@ export default function AdminScreen({ onBack, onForbidden, offlineRanges }) {
   const scrollRef = useRef(null);
   const [mapY, setMapY] = useState(0);
   const [fit, setFit] = useState(0);
+  const win = useWindowDimensions();
+  // v0.9: con el teléfono horizontal el mapa queda fijo a la derecha y la lista se desplaza a la izquierda
+  const land = win.width > win.height && win.width >= 560;
+  const landRef = useRef(land);
+  landRef.current = land;
   const firstFit = useRef(false);
   // La app se redibuja cada segundo durante un zarpe: el callback va en una referencia para no reiniciar la consulta
   const forbiddenRef = useRef(onForbidden);
@@ -97,7 +102,7 @@ export default function AdminScreen({ onBack, onForbidden, offlineRanges }) {
       Alert.alert('Sin posición', 'Este zarpe todavía no envía posición GPS.');
       return;
     }
-    if (scrollRef.current) scrollRef.current.scrollTo({ y: Math.max(0, mapY - 10), animated: true });
+    if (scrollRef.current && !landRef.current) scrollRef.current.scrollTo({ y: Math.max(0, mapY - 10), animated: true });
     setTimeout(() => mapRef.current && mapRef.current.focus(p.lat, p.lon, `${t.userName || 'Kayakista'} · ${statusChip(t.status).label}`), 350);
   };
 
@@ -112,13 +117,34 @@ export default function AdminScreen({ onBack, onForbidden, offlineRanges }) {
   const totals = (data && data.totals) || { users: 0, tripsToday: 0, emergenciesToday: 0 };
   const emergencies = open.filter((t) => t.status === 'emergency').length;
 
+  const mapView = (
+    <View
+      style={[styles.map, land ? styles.mapSide : { height: Math.max(280, Math.round(win.height * 0.45)) }]}
+      onLayout={(e) => setMapY(e.nativeEvent.layout.y)}
+    >
+      <KayakMap
+        ref={mapRef}
+        track={[]}
+        kayakers={markers}
+        follow={false}
+        baseUrl={supabaseUrl}
+        fitKey={fit ? `a${fit}` : null}
+        offlineRanges={offlineRanges}
+      />
+      <Pressable onPress={() => setFit((f) => f + 1)} style={styles.fitBtn} accessibilityRole="button">
+        <Text style={styles.fitText}>⤢ Ver todos</Text>
+      </Pressable>
+    </View>
+  );
+
   return (
     <View style={styles.root}>
       <Header title="Modo administrador" icon="🛡️" onBack={onBack} />
-      <ScrollView ref={scrollRef} contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={false} onRefresh={load} />}>
+      <View style={land ? styles.split : styles.flex}>
+      <ScrollView ref={scrollRef} style={styles.flex} contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={false} onRefresh={load} />}>
         <View style={styles.hero}>
           <Gradient colors={emergencies ? gradients.heroDanger : gradients.hero} radius={20} />
-          <Text style={styles.heroTitle}>{emergencies ? `🚨 ${emergencies} emergencia(s) activa(s)` : '✅ Sin emergencias activas'}</Text>
+          <Text style={styles.heroTitle}>{emergencies ? `🚨 ${emergencies} ${emergencies === 1 ? 'emergencia activa' : 'emergencias activas'}` : '✅ Sin emergencias activas'}</Text>
           <Text style={styles.heroSub}>
             Actualiza cada 10 s{data && data.at ? ` · último dato ${relativeTimeEs(data.at, now)}` : ''}
             {loading ? ' · cargando…' : ''}
@@ -166,28 +192,19 @@ export default function AdminScreen({ onBack, onForbidden, offlineRanges }) {
                   <Text style={styles.btnText}>🗺 Ver en el mapa</Text>
                 </Pressable>
                 <Pressable onPress={() => openReport(t)} style={({ pressed }) => [styles.btn, styles.btnAlt, pressed && styles.btnPressed]} accessibilityRole="button">
-                  <Text style={[styles.btnText, { color: colors.navy }]}>📄 Abrir informe</Text>
+                  <Text style={[styles.btnText, { color: colors.text }]}>📄 Abrir informe</Text>
                 </Pressable>
               </View>
             </Card>
           );
         })}
 
-        <SectionTitle>Mapa de zarpes abiertos</SectionTitle>
-        <View style={[styles.map, { height: Math.max(280, Math.round(Dimensions.get('window').height * 0.45)) }]} onLayout={(e) => setMapY(e.nativeEvent.layout.y)}>
-          <KayakMap
-            ref={mapRef}
-            track={[]}
-            kayakers={markers}
-            follow={false}
-            baseUrl={supabaseUrl}
-            fitKey={fit ? `a${fit}` : null}
-            offlineRanges={offlineRanges}
-          />
-          <Pressable onPress={() => setFit((f) => f + 1)} style={styles.fitBtn} accessibilityRole="button">
-            <Text style={styles.fitText}>⤢ Ver todos</Text>
-          </Pressable>
-        </View>
+        {!land ? (
+          <>
+            <SectionTitle>Mapa de zarpes abiertos</SectionTitle>
+            {mapView}
+          </>
+        ) : null}
 
         <SectionTitle>Usuarios en línea ahora ({data ? data.online.length : 0})</SectionTitle>
         <Card>
@@ -231,6 +248,8 @@ export default function AdminScreen({ onBack, onForbidden, offlineRanges }) {
           )}
         </Card>
       </ScrollView>
+      {land ? <View style={{ width: Math.round(win.width * 0.48) }}>{mapView}</View> : null}
+      </View>
     </View>
   );
 }
@@ -240,32 +259,35 @@ const styles = StyleSheet.create({
   body: { padding: sizes.pad, paddingBottom: 40 },
   hero: { borderRadius: 20, padding: 14, overflow: 'hidden', ...shadow },
   heroTitle: { color: colors.white, fontSize: 18, fontWeight: '700' },
-  heroSub: { color: '#D6E4F3', fontSize: 14, fontWeight: '600', marginTop: 4 },
+  heroSub: { color: '#D6E4F3', fontSize: 14, fontWeight: '500', marginTop: 4 },
   error: { color: colors.red, fontWeight: '600', fontSize: 15, marginTop: 8 },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
-  tile: { flexGrow: 1, minWidth: '30%', backgroundColor: colors.white, borderRadius: 16, padding: 12, alignItems: 'center', borderWidth: 1, borderColor: '#DDE6EF' },
+  tile: { flexGrow: 1, minWidth: '30%', backgroundColor: colors.card, borderRadius: 16, padding: 12, alignItems: 'center', borderWidth: 1, borderColor: colors.borderSoft },
   tileDanger: { backgroundColor: colors.red, borderColor: colors.red },
-  tileValue: { fontSize: 22, fontWeight: '700', color: colors.navy },
+  tileValue: { fontSize: 22, fontWeight: '700', color: colors.text },
   tileLabel: { fontSize: 13, fontWeight: '600', color: colors.textSoft, textAlign: 'center' },
   small: { fontSize: sizes.fontSmall, color: colors.textSoft },
   tripEmergency: { borderColor: colors.red, borderWidth: 3, backgroundColor: colors.redSoft },
   tripHead: { flexDirection: 'row', alignItems: 'center', marginBottom: 4 },
-  tripName: { flex: 1, fontSize: 17, fontWeight: '700', color: colors.navy, marginRight: 8 },
+  tripName: { flex: 1, fontSize: 17, fontWeight: '700', color: colors.text, marginRight: 8 },
   chip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
   chipText: { fontSize: 13, fontWeight: '700' },
-  line: { fontSize: 15, color: colors.text, fontWeight: '700', marginTop: 2 },
-  lineSoft: { fontSize: 15, color: colors.textSoft, fontWeight: '700', marginTop: 2 },
+  line: { fontSize: 15, color: colors.text, fontWeight: '600', marginTop: 2 },
+  lineSoft: { fontSize: 14, color: colors.textSoft, fontWeight: '500', marginTop: 2 },
   btns: { flexDirection: 'row', gap: 8, marginTop: 10 },
   btn: { flex: 1, minHeight: 52, borderRadius: 14, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
-  btnAlt: { backgroundColor: colors.white, borderWidth: 2, borderColor: colors.navy },
+  btnAlt: { backgroundColor: colors.card, borderWidth: 2, borderColor: colors.text },
   btnPressed: { opacity: 0.8 },
   btnText: { color: colors.white, fontSize: 15, fontWeight: '700' },
-  map: { borderRadius: 14, overflow: 'hidden', borderWidth: 1, borderColor: '#DDE6EF' },
-  fitBtn: { position: 'absolute', right: 10, top: 10, minHeight: 48, paddingHorizontal: 14, borderRadius: 12, backgroundColor: colors.white, borderWidth: 2, borderColor: colors.navy, justifyContent: 'center', elevation: 4 },
-  fitText: { fontSize: 15, fontWeight: '700', color: colors.navy },
+  map: { borderRadius: 14, overflow: 'hidden', borderWidth: 1, borderColor: colors.borderSoft },
+  mapSide: { flex: 1, borderRadius: 0, borderWidth: 0, borderLeftWidth: 1 },
+  split: { flex: 1, flexDirection: 'row' },
+  flex: { flex: 1 },
+  fitBtn: { position: 'absolute', right: 10, top: 10, minHeight: 48, paddingHorizontal: 14, borderRadius: 12, backgroundColor: colors.card, borderWidth: 2, borderColor: colors.navy, justifyContent: 'center', elevation: 4 },
+  fitText: { fontSize: 15, fontWeight: '700', color: colors.text },
   userRow: { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
   dot: { width: 12, height: 12, borderRadius: 6, marginRight: 10 },
-  userName: { flex: 1, fontSize: 16, fontWeight: '600', color: colors.navy },
-  userMeta: { fontSize: 14, color: colors.textSoft, fontWeight: '700' },
-  recent: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: '#EEF3F8' },
+  userName: { flex: 1, fontSize: 16, fontWeight: '600', color: colors.text },
+  userMeta: { fontSize: 14, color: colors.textSoft, fontWeight: '500' },
+  recent: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: colors.divider },
 });

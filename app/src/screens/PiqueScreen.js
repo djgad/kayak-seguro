@@ -2,13 +2,14 @@
 // pescadores que comparten (anónimo: sin nombres ni puntos exactos), por especie, período y franja horaria.
 // Consulta catch_zones con el área visible del mapa (al dejar de moverlo 600 ms, máx. 2° por lado).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Dimensions, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Chip, Header } from '../components/ui';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Chip, ChipScroller, Header } from '../components/ui';
 import ShareCatchesRow from '../components/ShareCatchesRow';
 import KayakMap from '../components/MapView';
 import HourHistogram from '../components/HourHistogram';
 import { api, supabaseUrl } from '../data';
-import { colors, shadow } from '../theme';
+import { colors, shadow, type } from '../theme';
+import { splitLayout } from '../uiLogic';
 import {
   BOUNDS_DEBOUNCE_MS,
   DEFAULT_DAYS,
@@ -31,6 +32,8 @@ import {
 const CACHE_MS = 5 * 60000;
 
 export default function PiqueScreen({ myPos, spots, offlineRanges, share, onShareChange, onBack, onLongPress, onSpotTap }) {
+  const win = useWindowDimensions();
+  const layout = splitLayout(win.width, win.height);
   const [query, setQuery] = useState(null); // { minLat, …, clamped }
   const [days, setDays] = useState(DEFAULT_DAYS);
   const [species, setSpecies] = useState(null);
@@ -108,7 +111,8 @@ export default function PiqueScreen({ myPos, spots, offlineRanges, share, onShar
   const rects = useMemo(() => zonesToRects(shown, selectedId), [shown, selectedId]);
   const maxCatches = shown.reduce((a, z) => Math.max(a, z.shownCatches), 0);
   const legendColor = species ? (chips.find((c) => c.key === species) || {}).color || colors.sea : colors.sea;
-  const histW = Math.min(360, Dimensions.get('window').width - 56);
+  // Ancho del histograma: el de la ficha (panel lateral en horizontal, ancho de pantalla en vertical).
+  const histW = Math.max(200, Math.min(360, (layout.landscape ? layout.side - 24 : win.width - 44)));
 
   let status = null;
   if (notLive) status = `🔜 ${NOT_LIVE_TEXT} (falta activar el mapa de pique en el servidor). El resto de la app funciona normal.`;
@@ -116,151 +120,190 @@ export default function PiqueScreen({ myPos, spots, offlineRanges, share, onShar
   else if (!loading && query && !shown.length)
     status = zones.length ? 'No hay zonas con ese filtro en esta área.' : `Aún no hay zonas con capturas en esta área (últimos ${days} días). Prueba con 90 días o aleja el mapa.`;
 
+  const controls = (
+    <View style={styles.controls}>
+      <Text style={styles.intro}>Zonas de ~500 m con capturas de todos los pescadores, sin nombres ni puntos exactos.</Text>
+      <ShareCatchesRow share={share} onChange={onShareChange} compact />
+      <Text style={styles.groupLabel}>Período</Text>
+      <View style={styles.segment}>
+        {PIQUE_DAYS.map((d) => (
+          <Chip key={d} fill label={`${d} días`} on={days === d} onPress={() => setDays(d)} />
+        ))}
+      </View>
+      <Text style={styles.groupLabel}>Horario</Text>
+      <ChipScroller accessibilityLabel="Filtrar por horario">
+        <Chip label="Todo el día" on={band === null} onPress={() => setBand(null)} />
+        {HOUR_BANDS.map((b) => (
+          <Chip key={b.id} label={`${b.label} h`} on={band === b.id} onPress={() => setBand(band === b.id ? null : b.id)} />
+        ))}
+      </ChipScroller>
+      {chips.length ? (
+        <>
+          <Text style={styles.groupLabel}>Especie</Text>
+          <ChipScroller accessibilityLabel="Filtrar por especie">
+            <Chip label="Todas" on={!species} onPress={() => setSpecies(null)} />
+            {chips.map((c) => (
+              <Chip key={c.key} label={`${c.label} (${c.count})`} dot={c.color} on={species === c.key} onPress={() => setSpecies(species === c.key ? null : c.key)} />
+            ))}
+          </ChipScroller>
+        </>
+      ) : null}
+    </View>
+  );
+
+  const detail = selected ? (
+    <View style={[styles.detail, layout.landscape ? styles.detailSide : styles.detailFloat]}>
+      <View style={styles.detailHead}>
+        <View style={[styles.detailDot, { backgroundColor: selected.color }]} />
+        <Text style={styles.detailTitle} numberOfLines={2}>
+          {selected.label}
+        </Text>
+        <Pressable onPress={() => setSelectedId(null)} hitSlop={10} style={styles.detailX} accessibilityRole="button" accessibilityLabel="Cerrar ficha de la zona">
+          <Text style={styles.detailXText}>✕</Text>
+        </Pressable>
+      </View>
+      {selected.breakdown && selected.breakdown.length > 1 ? (
+        <Text style={styles.detailLine}>{selected.breakdown.map((b) => `${b.label} ${b.catches}`).join(' · ')}</Text>
+      ) : null}
+      <View style={styles.statsRow}>
+        <View style={styles.stat}>
+          <Text style={styles.statValue}>{selected.catches}</Text>
+          <Text style={styles.statLabel}>capturas</Text>
+        </View>
+        <View style={styles.stat}>
+          <Text style={styles.statValue}>
+            {selected.combined && selected.breakdown.length > 1 ? '≥ ' : ''}
+            {selected.fishers}
+          </Text>
+          <Text style={styles.statLabel}>pescadores</Text>
+        </View>
+        <View style={[styles.stat, { flex: 1.6 }]}>
+          <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
+            {bestHourText(selected.bestHour)}
+          </Text>
+          <Text style={styles.statLabel}>mejor horario</Text>
+        </View>
+      </View>
+      {band !== null ? (
+        <Text style={styles.detailLine}>
+          Entre las {HOUR_BANDS[band].label} h: {bandCatches(selected, band)} {bandCatches(selected, band) === 1 ? 'captura' : 'capturas'}
+        </Text>
+      ) : null}
+      <HourHistogram hours={selected.hours} color={selected.color} width={histW} height={84} band={band} bestHour={selected.bestHour} />
+      <Text style={styles.detailSmall}>
+        Última captura: {zoneDateText(selected.lastAt)} · últimos {days} días
+      </Text>
+    </View>
+  ) : null;
+
+  const map = (
+    <View style={styles.map}>
+      <KayakMap
+        ref={mapRef}
+        me={me}
+        track={[]}
+        kayakers={[]}
+        follow={false}
+        baseUrl={supabaseUrl}
+        offlineRanges={offlineRanges}
+        zones={rects}
+        onZoneTap={setSelectedId}
+        onMapTap={() => setSelectedId(null)}
+        spots={spots}
+        onSpotTap={onSpotTap}
+        onLongPress={onLongPress}
+        onCenterChange={onCenterChange}
+        compactLayerButton
+      />
+      <View style={styles.legend} pointerEvents="none">
+        <Text style={styles.legendTitle}>{species ? 'Capturas' : 'Color = especie dominante'}</Text>
+        <View style={styles.legendRow}>
+          <Text style={styles.legendText}>pocas</Text>
+          {legendSteps(maxCatches || 1).map((s) => (
+            <View key={s.t} style={[styles.legendBox, { backgroundColor: legendColor, opacity: s.opacity + 0.15 }]} />
+          ))}
+          <Text style={styles.legendText}>muchas</Text>
+        </View>
+      </View>
+      {loading ? (
+        <View style={styles.loading} pointerEvents="none">
+          <ActivityIndicator color={colors.navy} />
+          <Text style={styles.loadingText}>Buscando zonas…</Text>
+        </View>
+      ) : null}
+      {query && query.clamped && !selected ? (
+        <View style={styles.clamped} pointerEvents="none">
+          <Text style={styles.clampedText}>Área muy grande: se muestran las zonas del centro (acerca el mapa).</Text>
+        </View>
+      ) : null}
+      {status && !(selected && !layout.landscape) ? (
+        <Pressable onPress={() => (error || notLive ? load(true) : null)} style={styles.status} accessibilityRole="button">
+          <Text style={styles.statusText}>{status}</Text>
+          {error || notLive ? <Text style={styles.retry}>Toca para reintentar</Text> : null}
+        </Pressable>
+      ) : null}
+      {!layout.landscape ? detail : null}
+    </View>
+  );
+
+  if (layout.landscape) {
+    return (
+      <View style={styles.root}>
+        <Header title="Mapa de pique" icon="🔥" onBack={onBack} />
+        <View style={styles.split}>
+          <ScrollView style={[styles.side, { width: layout.side }]} contentContainerStyle={styles.sideBody}>
+            {detail}
+            {controls}
+          </ScrollView>
+          {map}
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.root}>
       <Header title="Mapa de pique" icon="🔥" onBack={onBack} />
-      <View style={styles.controls}>
-        <Text style={styles.intro}>Zonas de ~500 m con capturas de todos los pescadores, sin nombres ni puntos exactos.</Text>
-        <ShareCatchesRow share={share} onChange={onShareChange} compact />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-          <Chip label="Todas" on={!species} onPress={() => setSpecies(null)} />
-          {chips.map((c) => (
-            <Chip key={c.key} label={`${c.label} (${c.count})`} dot={c.color} on={species === c.key} onPress={() => setSpecies(species === c.key ? null : c.key)} />
-          ))}
-        </ScrollView>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-          {PIQUE_DAYS.map((d) => (
-            <Chip key={d} label={`${d} días`} on={days === d} onPress={() => setDays(d)} />
-          ))}
-          <View style={styles.sep} />
-          <Chip label="Todo el día" on={band === null} onPress={() => setBand(null)} />
-          {HOUR_BANDS.map((b) => (
-            <Chip key={b.id} label={b.label} on={band === b.id} onPress={() => setBand(band === b.id ? null : b.id)} />
-          ))}
-        </ScrollView>
-      </View>
-
-      <View style={styles.map}>
-        <KayakMap
-          ref={mapRef}
-          me={me}
-          track={[]}
-          kayakers={[]}
-          follow={false}
-          baseUrl={supabaseUrl}
-          offlineRanges={offlineRanges}
-          zones={rects}
-          onZoneTap={setSelectedId}
-          onMapTap={() => setSelectedId(null)}
-          spots={spots}
-          onSpotTap={onSpotTap}
-          onLongPress={onLongPress}
-          onCenterChange={onCenterChange}
-          compactLayerButton
-        />
-        <View style={styles.legend} pointerEvents="none">
-          <Text style={styles.legendTitle}>{species ? 'Capturas' : 'Color = especie dominante'}</Text>
-          <View style={styles.legendRow}>
-            <Text style={styles.legendText}>pocas</Text>
-            {legendSteps(maxCatches || 1).map((s) => (
-              <View key={s.t} style={[styles.legendBox, { backgroundColor: legendColor, opacity: s.opacity + 0.15 }]} />
-            ))}
-            <Text style={styles.legendText}>muchas</Text>
-          </View>
-        </View>
-        {loading ? (
-          <View style={styles.loading} pointerEvents="none">
-            <ActivityIndicator color={colors.navy} />
-            <Text style={styles.loadingText}>Buscando zonas…</Text>
-          </View>
-        ) : null}
-        {query && query.clamped && !selected ? (
-          <View style={styles.clamped} pointerEvents="none">
-            <Text style={styles.clampedText}>Área muy grande: se muestran zonas del centro (acerca el mapa).</Text>
-          </View>
-        ) : null}
-        {status && !selected ? (
-          <Pressable onPress={() => (error || notLive ? load(true) : null)} style={styles.status} accessibilityRole="button">
-            <Text style={styles.statusText}>{status}</Text>
-            {error || notLive ? <Text style={styles.retry}>Tocar para reintentar</Text> : null}
-          </Pressable>
-        ) : null}
-        {selected ? (
-          <View style={styles.detail}>
-            <View style={styles.detailHead}>
-              <View style={[styles.detailDot, { backgroundColor: selected.color }]} />
-              <Text style={styles.detailTitle} numberOfLines={2}>
-                {selected.label}
-              </Text>
-              <Pressable onPress={() => setSelectedId(null)} hitSlop={10} style={styles.detailX} accessibilityRole="button" accessibilityLabel="Cerrar ficha de la zona">
-                <Text style={styles.detailXText}>✕</Text>
-              </Pressable>
-            </View>
-            {selected.breakdown && selected.breakdown.length > 1 ? (
-              <Text style={styles.detailLine}>{selected.breakdown.map((b) => `${b.label} ${b.catches}`).join(' · ')}</Text>
-            ) : null}
-            <View style={styles.statsRow}>
-              <View style={styles.stat}>
-                <Text style={styles.statValue}>{selected.catches}</Text>
-                <Text style={styles.statLabel}>capturas</Text>
-              </View>
-              <View style={styles.stat}>
-                <Text style={styles.statValue}>
-                  {selected.combined && selected.breakdown.length > 1 ? '≥ ' : ''}
-                  {selected.fishers}
-                </Text>
-                <Text style={styles.statLabel}>pescadores</Text>
-              </View>
-              <View style={[styles.stat, { flex: 1.6 }]}>
-                <Text style={styles.statValue}>{bestHourText(selected.bestHour)}</Text>
-                <Text style={styles.statLabel}>mejor horario</Text>
-              </View>
-            </View>
-            {band !== null ? (
-              <Text style={styles.detailLine}>
-                Entre las {HOUR_BANDS[band].label} h: {bandCatches(selected, band)} captura(s)
-              </Text>
-            ) : null}
-            <HourHistogram hours={selected.hours} color={selected.color} width={histW} height={84} band={band} bestHour={selected.bestHour} />
-            <Text style={styles.detailSmall}>
-              Última captura: {zoneDateText(selected.lastAt)} · últimos {days} días
-            </Text>
-          </View>
-        ) : null}
-      </View>
+      {controls}
+      {map}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
-  controls: { backgroundColor: colors.white, paddingHorizontal: 10, paddingTop: 6, paddingBottom: 4, borderBottomWidth: 1, borderBottomColor: colors.borderSoft },
-  intro: { fontSize: 14, fontWeight: '600', color: colors.textSoft, lineHeight: 19, marginBottom: 2 },
-  chipRow: { alignItems: 'center', gap: 8, paddingRight: 10, paddingVertical: 3 },
-  sep: { width: 2, height: 30, backgroundColor: colors.border, marginHorizontal: 2 },
+  split: { flex: 1, flexDirection: 'row' },
+  side: { flexGrow: 0, backgroundColor: colors.card, borderRightWidth: 1, borderRightColor: colors.borderSoft },
+  sideBody: { paddingBottom: 16 },
+  controls: { backgroundColor: colors.card, paddingHorizontal: 12, paddingTop: 6, paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: colors.borderSoft },
+  intro: { ...type.small, color: colors.textSoft, lineHeight: 18 },
+  groupLabel: { ...type.caption, color: colors.textSoft, textTransform: 'uppercase', letterSpacing: 0.5, marginTop: 6 },
+  segment: { flexDirection: 'row', gap: 8, paddingVertical: 4 },
   map: { flex: 1 },
-  legend: { position: 'absolute', top: 10, right: 10, backgroundColor: 'rgba(255,255,255,0.94)', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6, ...shadow },
-  legendTitle: { fontSize: 12, fontWeight: '700', color: colors.navy, marginBottom: 2 },
+  legend: { position: 'absolute', top: 10, right: 10, backgroundColor: colors.card, opacity: 0.96, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6, ...shadow },
+  legendTitle: { ...type.caption, color: colors.text, marginBottom: 2 },
   legendRow: { flexDirection: 'row', alignItems: 'center' },
-  legendText: { fontSize: 12, fontWeight: '600', color: colors.textSoft, marginHorizontal: 3 },
+  legendText: { ...type.caption, fontWeight: '500', color: colors.textSoft, marginHorizontal: 3 },
   legendBox: { width: 16, height: 16, borderRadius: 3, marginHorizontal: 1, borderWidth: 1, borderColor: 'rgba(11,37,69,0.3)' },
-  loading: { position: 'absolute', top: 10, left: 56, flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.94)', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 8, ...shadow },
-  loadingText: { fontSize: 14, fontWeight: '600', color: colors.navy, marginLeft: 6 },
+  loading: { position: 'absolute', top: 10, left: 56, flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 8, ...shadow },
+  loadingText: { ...type.secondary, fontWeight: '600', color: colors.text, marginLeft: 6 },
   clamped: { position: 'absolute', top: 72, left: 56, right: 10, backgroundColor: colors.amberSoft, borderRadius: 10, padding: 8 },
-  clampedText: { fontSize: 14, fontWeight: '600', color: colors.amberText, textAlign: 'center' },
-  status: { position: 'absolute', left: 10, right: 10, bottom: 84, backgroundColor: 'rgba(255,255,255,0.96)', borderRadius: 14, padding: 12, ...shadow },
-  statusText: { fontSize: 15, fontWeight: '600', color: colors.navy, lineHeight: 19 },
-  retry: { fontSize: 14, fontWeight: '700', color: colors.sea, marginTop: 4 },
-  detail: { position: 'absolute', left: 8, right: 8, bottom: 8, backgroundColor: colors.white, borderRadius: 14, padding: 14, ...shadow, elevation: 8 },
+  clampedText: { ...type.small, fontWeight: '600', color: colors.amberText, textAlign: 'center' },
+  status: { position: 'absolute', left: 10, right: 10, bottom: 84, backgroundColor: colors.card, borderRadius: 14, padding: 12, ...shadow },
+  statusText: { ...type.secondary, fontSize: 15, color: colors.text, lineHeight: 20 },
+  retry: { ...type.secondary, fontWeight: '700', color: colors.sea, marginTop: 4 },
+  detail: { backgroundColor: colors.card, borderRadius: 14, padding: 12 },
+  detailFloat: { position: 'absolute', left: 8, right: 8, bottom: 8, ...shadow, elevation: 8 },
+  detailSide: { margin: 8, borderWidth: 1, borderColor: colors.borderSoft },
   detailHead: { flexDirection: 'row', alignItems: 'center' },
-  detailDot: { width: 22, height: 22, borderRadius: 6, marginRight: 8, borderWidth: 2, borderColor: colors.white },
-  detailTitle: { flex: 1, fontSize: 18, fontWeight: '700', color: colors.navy },
-  detailX: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  detailXText: { fontSize: 19, fontWeight: '700', color: colors.navy },
-  detailLine: { fontSize: 15, fontWeight: '700', color: colors.textSoft, marginTop: 4 },
-  statsRow: { flexDirection: 'row', gap: 8, marginVertical: 6 },
-  stat: { flex: 1, backgroundColor: colors.bg, borderRadius: 12, paddingVertical: 6, alignItems: 'center' },
-  statValue: { fontSize: 17, fontWeight: '700', color: colors.navy },
-  statLabel: { fontSize: 12, fontWeight: '600', color: colors.textSoft },
-  detailSmall: { fontSize: 13, fontWeight: '700', color: colors.textSoft, marginTop: 4 },
+  detailDot: { width: 18, height: 18, borderRadius: 5, marginRight: 8, borderWidth: 2, borderColor: colors.card },
+  detailTitle: { flex: 1, ...type.section, color: colors.text },
+  detailX: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -8 },
+  detailXText: { fontSize: 18, fontWeight: '700', color: colors.text },
+  detailLine: { ...type.secondary, fontWeight: '600', color: colors.textSoft, marginTop: 2 },
+  statsRow: { flexDirection: 'row', gap: 8, marginVertical: 8 },
+  stat: { flex: 1, backgroundColor: colors.bg, borderRadius: 12, paddingVertical: 6, paddingHorizontal: 4, alignItems: 'center' },
+  statValue: { ...type.section, color: colors.text },
+  statLabel: { ...type.caption, fontWeight: '500', color: colors.textSoft },
+  detailSmall: { ...type.small, color: colors.textSoft, marginTop: 4 },
 });

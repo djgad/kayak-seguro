@@ -3,9 +3,9 @@
 // Las pantallas sólo "marcan" sus elementos: const t = useTutorialTarget('dash.zarpe'); <View {...t}>…</View>
 // La geometría (recuadro, rectángulos oscuros, posición de la tarjeta) está en src/tutorialLogic.js (con pruebas).
 import React, { createContext, forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { Animated, BackHandler, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, BackHandler, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors, shadow } from '../theme';
-import { TUTORIAL_STEPS, arrowLeft, dimRects, holeRect, resolveStepTarget, tooltipPosition, visibleFraction } from '../tutorialLogic';
+import { TUTORIAL_STEPS, arrowLeft, cardLayout, dimRects, holeRect, resolveStepTarget, visibleFraction } from '../tutorialLogic';
 
 const Ctx = createContext(null);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -70,10 +70,12 @@ function Glow({ hole }) {
 
 function Overlay({ step, index, total, hole, screen, ready, onNext, onBack, onSkip, insets }) {
   const [cardH, setCardH] = useState(220);
-  const pos = tooltipPosition(hole, cardH, screen, 16, insets);
-  const cardLeft = 14;
-  const cardWidth = Math.max(200, screen.width - 28);
-  const aLeft = arrowLeft(hole, cardLeft, cardWidth, ARROW);
+  // v0.9: en horizontal la tarjeta es más angosta y va al costado del recuadro cuando cabe
+  const pos = cardLayout(hole, cardH, screen, insets);
+  const cardLeft = pos.left;
+  const cardWidth = pos.width;
+  const aLeft = pos.placement === 'below' || pos.placement === 'above' ? arrowLeft(hole, cardLeft, cardWidth, ARROW) : null;
+  const maxCardH = Math.max(180, screen.height - ((insets && insets.top) || 0) - ((insets && insets.bottom) || 0) - 16);
   const last = index === total - 1;
   const fade = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -91,7 +93,7 @@ function Overlay({ step, index, total, hole, screen, ready, onNext, onBack, onSk
       {hole && ready ? <Glow hole={hole} /> : null}
       <Animated.View
         onLayout={(e) => setCardH(Math.round(e.nativeEvent.layout.height))}
-        style={[styles.card, { top: pos.top, left: cardLeft, width: cardWidth, opacity: ready ? fade : 0 }]}
+        style={[styles.card, { top: pos.top, left: cardLeft, width: cardWidth, maxHeight: maxCardH, opacity: ready ? fade : 0 }]}
       >
         {aLeft !== null && pos.placement === 'below' ? <View style={[styles.arrow, styles.arrowUp, { left: aLeft }]} /> : null}
         {aLeft !== null && pos.placement === 'above' ? <View style={[styles.arrow, styles.arrowDown, { left: aLeft }]} /> : null}
@@ -103,11 +105,13 @@ function Overlay({ step, index, total, hole, screen, ready, onNext, onBack, onSk
             <Text style={styles.skipText}>Saltar</Text>
           </Pressable>
         </View>
-        <Text style={styles.title}>{step.title}</Text>
-        <Text style={styles.text}>{step.text}</Text>
-        {!hole && step.targets && step.targets.length && step.screen === 'trip' ? (
-          <Text style={styles.hint}>Lo verás en la pantalla del zarpe cuando salgas al mar.</Text>
-        ) : null}
+        <ScrollView style={styles.cardBody} contentContainerStyle={{ flexGrow: 0 }} bounces={false}>
+          <Text style={styles.title}>{step.title}</Text>
+          <Text style={styles.text}>{step.text}</Text>
+          {!hole && step.targets && step.targets.length && step.screen === 'trip' ? (
+            <Text style={styles.hint}>Lo verás en la pantalla del zarpe cuando salgas al mar.</Text>
+          ) : null}
+        </ScrollView>
         <View style={styles.dots}>
           {Array.from({ length: total }).map((_, i) => (
             <View key={i} style={[styles.dot, i === index && styles.dotOn]} />
@@ -140,6 +144,8 @@ const TutorialProvider = forwardRef(function TutorialProvider({ children, onStep
   const [hole, setHole] = useState(null);
   const [ready, setReady] = useState(false);
   const [screen, setScreen] = useState({ width: 360, height: 720 });
+  // v0.9: al girar el teléfono se vuelve a medir el paso actual (el recuadro cambia de lugar)
+  const [layoutKey, setLayoutKey] = useState('');
   const steps = TUTORIAL_STEPS;
   const cbs = useRef({});
   cbs.current = { onStepScreen, onFinish };
@@ -209,13 +215,22 @@ const TutorialProvider = forwardRef(function TutorialProvider({ children, onStep
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, index]);
+  }, [active, index, layoutKey]);
 
   const value = useMemo(() => ({ register, start, stop, active }), [register, start, stop, active]);
 
   return (
     <Ctx.Provider value={value}>
-      <View ref={rootRef} collapsable={false} style={styles.root}>
+      <View
+        ref={rootRef}
+        collapsable={false}
+        style={styles.root}
+        onLayout={(e) => {
+          const { width, height } = e.nativeEvent.layout;
+          const k = `${Math.round(width)}x${Math.round(height)}`;
+          setLayoutKey((prev) => (prev === k ? prev : k));
+        }}
+      >
         {children}
         {active ? (
           <Overlay
@@ -243,24 +258,25 @@ const styles = StyleSheet.create({
   dim: { position: 'absolute', backgroundColor: 'rgba(3,10,22,0.8)' },
   glow: { position: 'absolute', borderRadius: 14, borderWidth: 3, borderColor: colors.orange },
   glowOuter: { position: 'absolute', borderRadius: 14, borderWidth: 4, borderColor: '#FFD08A' },
-  card: { position: 'absolute', backgroundColor: colors.white, borderRadius: 14, padding: 14, ...shadow, elevation: 12 },
-  arrow: { position: 'absolute', width: ARROW, height: ARROW, backgroundColor: colors.white, transform: [{ rotate: '45deg' }] },
+  card: { position: 'absolute', backgroundColor: colors.card, borderRadius: 14, padding: 14, ...shadow, elevation: 12 },
+  arrow: { position: 'absolute', width: ARROW, height: ARROW, backgroundColor: colors.card, transform: [{ rotate: '45deg' }] },
   arrowUp: { top: -ARROW / 2 },
   arrowDown: { bottom: -ARROW / 2 },
   cardHead: { flexDirection: 'row', alignItems: 'center', marginBottom: 6 },
   counter: { flex: 1, fontSize: 13, fontWeight: '700', color: colors.sea, textTransform: 'uppercase', letterSpacing: 0.5 },
   skip: { minHeight: 40, paddingHorizontal: 12, justifyContent: 'center' },
   skipText: { fontSize: 15, fontWeight: '700', color: colors.textSoft, textDecorationLine: 'underline' },
-  title: { fontSize: 18, fontWeight: '700', color: colors.navy, marginBottom: 6 },
-  text: { fontSize: 16, lineHeight: 21, color: colors.text, fontWeight: '600' },
+  cardBody: { flexShrink: 1 },
+  title: { fontSize: 18, fontWeight: '700', color: colors.text, marginBottom: 6 },
+  text: { fontSize: 16, lineHeight: 22, color: colors.text, fontWeight: '400' },
   hint: { fontSize: 15, color: colors.sea, fontWeight: '600', marginTop: 8 },
   dots: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 12, gap: 5 },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#C9D6E3' },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.border },
   dotOn: { backgroundColor: colors.orange, width: 20 },
   btns: { flexDirection: 'row', marginTop: 14, gap: 10 },
   btn: { flex: 1, minHeight: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  btnBack: { backgroundColor: colors.white, borderWidth: 2, borderColor: colors.navy },
-  btnBackText: { fontSize: 16, fontWeight: '700', color: colors.navy },
+  btnBack: { backgroundColor: colors.card, borderWidth: 2, borderColor: colors.text },
+  btnBackText: { fontSize: 16, fontWeight: '700', color: colors.text },
   btnDisabled: { opacity: 0.35 },
   btnNext: { backgroundColor: colors.orange },
   btnNextText: { fontSize: 16, fontWeight: '700', color: colors.navy },

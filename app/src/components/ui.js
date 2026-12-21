@@ -1,14 +1,18 @@
 // Componentes básicos: botones (>= 52 dp, toques >= 48 dp), tarjetas, campos de texto, encabezado.
-import React from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { colors, shadowSoft, shadow, sizes, toneColors, type } from '../theme';
+import { CHIP_H, CHIP_HIT_SLOP, scrollAffordance, scrollStep } from '../uiLogic';
+import { useSvgId } from './Gradient';
 
 const VARIANTS = {
   primary: { bg: colors.orange, fg: colors.navy, pressed: colors.orangeDark },
   secondary: { bg: colors.navy, fg: colors.white, pressed: colors.navyDark },
   success: { bg: colors.green, fg: colors.white, pressed: colors.greenDark },
   danger: { bg: colors.red, fg: colors.white, pressed: colors.redDark },
-  outline: { bg: colors.white, fg: colors.navy, pressed: colors.divider, border: colors.navy },
+  // v0.9: colores semánticos (card/text) para que el modo nocturno invierta fondo y texto
+  outline: { bg: colors.card, fg: colors.text, pressed: colors.divider, border: colors.text },
   whatsapp: { bg: colors.whatsapp, fg: colors.white, pressed: colors.whatsappDark },
 };
 
@@ -146,7 +150,7 @@ export function Chip({ label, on, onPress, dot, style, disabled, fill }) {
     <Pressable
       onPress={onPress}
       disabled={disabled}
-      hitSlop={4}
+      hitSlop={CHIP_HIT_SLOP}
       style={({ pressed }) => [
         styles.chip,
         fill && styles.chipFill,
@@ -156,6 +160,7 @@ export function Chip({ label, on, onPress, dot, style, disabled, fill }) {
         style,
       ]}
       accessibilityRole="button"
+      accessibilityLabel={typeof label === 'string' ? label : undefined}
       accessibilityState={{ selected: !!on, disabled: !!disabled }}
     >
       {dot ? <View style={[styles.chipDot, { backgroundColor: dot }]} /> : null}
@@ -166,24 +171,102 @@ export function Chip({ label, on, onPress, dot, style, disabled, fill }) {
   );
 }
 
+// v0.9: fila de chips con desplazamiento horizontal y una flecha visible en el borde cuando hay más opciones
+// (antes la última opción quedaba cortada, p. ej. "Todo el di…", sin señal de que se podía deslizar).
+// Tocar la flecha avanza la fila. Las palabras nunca se cortan: cada chip mide lo que su texto necesita.
+function EdgeFade({ side }) {
+  const id = useSvgId('fade');
+  const right = side === 'right';
+  return (
+    <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none" pointerEvents="none">
+      <Defs>
+        <LinearGradient id={id} x1={right ? '0' : '1'} y1="0" x2={right ? '1' : '0'} y2="0">
+          <Stop offset="0" stopColor={colors.card} stopOpacity={0} />
+          <Stop offset="0.55" stopColor={colors.card} stopOpacity={0.92} />
+          <Stop offset="1" stopColor={colors.card} stopOpacity={1} />
+        </LinearGradient>
+      </Defs>
+      <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${id})`} />
+    </Svg>
+  );
+}
+
+export function ChipScroller({ children, style, contentContainerStyle, accessibilityLabel }) {
+  const ref = useRef(null);
+  const [m, setM] = useState({ viewW: 0, contentW: 0, x: 0 });
+  const aff = scrollAffordance(m);
+  const go = (dir) => {
+    const x = scrollStep(m, dir);
+    if (ref.current) ref.current.scrollTo({ x, animated: true });
+  };
+  return (
+    <View style={[styles.scroller, style]} accessibilityLabel={accessibilityLabel}>
+      <ScrollView
+        ref={ref}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={[styles.scrollRow, contentContainerStyle]}
+        onLayout={(e) => {
+          const viewW = e.nativeEvent.layout.width;
+          setM((p) => (p.viewW === viewW ? p : { ...p, viewW }));
+        }}
+        onContentSizeChange={(contentW) => setM((p) => (p.contentW === contentW ? p : { ...p, contentW }))}
+        onScroll={(e) => {
+          const x = e.nativeEvent.contentOffset.x;
+          setM((p) => (Math.abs(p.x - x) < 2 ? p : { ...p, x }));
+        }}
+        scrollEventThrottle={48}
+      >
+        {children}
+      </ScrollView>
+      {aff.left ? (
+        <Pressable onPress={() => go(-1)} style={[styles.edgeBtn, styles.edgeLeft]} accessibilityRole="button" accessibilityLabel="Ver opciones anteriores">
+          <EdgeFade side="left" />
+          <View style={styles.edgeArrow}>
+            <Text style={styles.edgeArrowText}>‹</Text>
+          </View>
+        </Pressable>
+      ) : null}
+      {aff.right ? (
+        <Pressable onPress={() => go(1)} style={[styles.edgeBtn, styles.edgeRight]} accessibilityRole="button" accessibilityLabel="Ver más opciones">
+          <EdgeFade side="right" />
+          <View style={styles.edgeArrow}>
+            <Text style={styles.edgeArrowText}>›</Text>
+          </View>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  // v0.9: chips de 40 dp (antes 48–70 en algunos teléfonos); hitSlop lleva el área táctil a 48 dp.
   chip: {
-    minHeight: sizes.chip,
-    paddingHorizontal: 14,
-    borderRadius: sizes.chip / 2,
-    borderWidth: 2,
-    borderColor: colors.navy,
-    backgroundColor: colors.white,
+    minHeight: CHIP_H,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: CHIP_H / 2,
+    borderWidth: 1.5,
+    borderColor: colors.text,
+    backgroundColor: colors.card,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
-  chipFill: { flexGrow: 1, flexBasis: 0, paddingHorizontal: 10 },
-  chipOn: { backgroundColor: colors.navy },
-  chipDot: { width: 14, height: 14, borderRadius: 7, marginRight: 6, borderWidth: 2, borderColor: colors.white },
-  chipText: { fontSize: 15, fontWeight: '600', color: colors.navy },
+  chipFill: { flexGrow: 1, flexBasis: 0, flexShrink: 1, paddingHorizontal: 8 },
+  chipOn: { backgroundColor: colors.sea, borderColor: colors.sea },
+  chipDot: { width: 12, height: 12, borderRadius: 6, marginRight: 6, borderWidth: 1.5, borderColor: colors.white },
+  chipText: { fontSize: 14, fontWeight: '600', color: colors.text, includeFontPadding: false },
   chipTextFill: { textAlign: 'center', flexShrink: 1 },
   chipTextOn: { color: colors.white },
+  scroller: { position: 'relative' },
+  scrollRow: { alignItems: 'center', gap: 8, paddingVertical: 4, paddingRight: 12 },
+  edgeBtn: { position: 'absolute', top: 0, bottom: 0, width: 44, justifyContent: 'center' },
+  edgeRight: { right: 0, alignItems: 'flex-end' },
+  edgeLeft: { left: 0, alignItems: 'flex-start' },
+  edgeArrow: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', ...shadowSoft },
+  edgeArrowText: { fontSize: 18, lineHeight: 20, fontWeight: '700', color: colors.text, includeFontPadding: false },
   btn: {
     minHeight: sizes.touch,
     borderRadius: sizes.radius,
@@ -215,23 +298,23 @@ const styles = StyleSheet.create({
   },
   cardRaised: { ...shadow, borderWidth: 0 },
   sectionTitle: { ...type.overline, fontSize: 13, color: colors.textSoft, marginTop: 12, marginBottom: 6 },
-  count: { minWidth: 22, height: 22, borderRadius: 11, backgroundColor: colors.red, paddingHorizontal: 7, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: colors.white },
+  count: { minWidth: 22, height: 22, borderRadius: 11, backgroundColor: colors.red, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: colors.card },
   countText: { color: colors.white, fontSize: 12, fontWeight: '700' },
   field: { marginVertical: 6 },
-  label: { fontSize: 15, fontWeight: '600', color: colors.text, marginBottom: 5 },
+  label: { ...type.secondary, fontSize: 15, fontWeight: '600', color: colors.text, marginBottom: 5 },
   input: {
     minHeight: sizes.touch,
     borderWidth: 2,
-    borderColor: colors.navySoft,
+    borderColor: colors.border,
     borderRadius: sizes.radius,
     paddingHorizontal: 14,
     fontSize: 16,
     color: colors.text,
-    backgroundColor: colors.white,
+    backgroundColor: colors.card,
   },
   hint: { ...type.small, color: colors.textSoft, marginTop: 4 },
   header: {
-    backgroundColor: colors.white,
+    backgroundColor: colors.card,
     paddingHorizontal: 12,
     paddingVertical: 6,
     flexDirection: 'row',
@@ -244,9 +327,9 @@ const styles = StyleSheet.create({
   back: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 24, backgroundColor: colors.navy, marginRight: 10 },
   backText: { color: colors.white, fontSize: 15, fontWeight: '700' },
   headerIcon: { fontSize: 19, marginRight: 8 },
-  headerTitle: { flex: 1, color: colors.navy, ...type.title },
+  headerTitle: { flex: 1, color: colors.text, ...type.title },
   badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, alignSelf: 'flex-start' },
   badgeText: { fontSize: 13, fontWeight: '600' },
   banner: { borderWidth: 1.5, borderRadius: sizes.radius, paddingHorizontal: 14, paddingVertical: 10, marginVertical: 6 },
-  bannerText: { fontSize: 15, fontWeight: '600', lineHeight: 21 },
+  bannerText: { fontSize: 15, fontWeight: '600', lineHeight: 20 },
 });

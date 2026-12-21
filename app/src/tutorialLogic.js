@@ -196,6 +196,26 @@ function arrowLeft(hole, cardLeft, cardWidth, arrowSize = 18) {
   return clamp(cx - cardLeft - arrowSize / 2, 16, Math.max(16, cardWidth - 16 - arrowSize));
 }
 
+// v0.9 — Tarjeta del tutorial con el teléfono horizontal: ancho limitado y, si cabe, al costado del recuadro
+// (encima o debajo taparía casi toda la pantalla). Devuelve { left, top, width, placement }.
+function cardLayout(hole, cardH, screen, insets = { top: 0, bottom: 0 }, margin = 14) {
+  const landscape = screen.width > screen.height;
+  const width = landscape ? Math.min(440, Math.max(260, Math.round(screen.width * 0.46))) : Math.max(200, screen.width - 28);
+  const h = Math.max(0, cardH || 0);
+  const minTop = (insets && insets.top) || 0;
+  const maxTop = Math.max(minTop, screen.height - ((insets && insets.bottom) || 0) - h);
+  if (landscape && hole) {
+    const roomRight = screen.width - (hole.x + hole.width) - margin * 2;
+    const roomLeft = hole.x - margin * 2;
+    const top = clamp(Math.round(hole.y + hole.height / 2 - h / 2), minTop, maxTop);
+    if (roomRight >= width) return { left: Math.round(hole.x + hole.width + margin), top, width, placement: 'right' };
+    if (roomLeft >= width) return { left: Math.round(hole.x - margin - width), top, width, placement: 'left' };
+  }
+  const pos = tooltipPosition(hole, h, screen, 16, insets);
+  const left = landscape ? Math.round((screen.width - width) / 2) : 14;
+  return { left, top: pos.top, width, placement: pos.placement };
+}
+
 module.exports = {
   TUTORIAL_STEPS,
   resolveStepTarget,
@@ -204,4 +224,5 @@ module.exports = {
   dimRects,
   tooltipPosition,
   arrowLeft,
+  cardLayout,
 };

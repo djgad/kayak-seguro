@@ -8,7 +8,7 @@
 // (Android, sirve con el teléfono vertical) → brújula de expo-location → rumbo sobre el fondo del GPS (si te mueves).
 // La matemática está en src/arLogic.js y src/navLogic.js (con pruebas).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Location from 'expo-location';
 import { Accelerometer, DeviceMotion, Magnetometer } from 'expo-sensors';
@@ -19,14 +19,18 @@ import { colors } from '../theme';
 import { getLastKnownPoint } from '../location';
 import { locationToPoint } from '../logic';
 import {
-  AR_HFOV_DEG,
+  arTargetFrom,
+  arTitle,
+  arViewForLayout,
   cameraPoseFromRotation,
+  compassToCamera,
   computeArGuide,
   declinationFrom,
   departurePoint,
   needsCalibration,
   norm360,
   pickHeading,
+  screenRotationFromGravity,
 } from '../arLogic';
 import {
   ALIGNED_DEG,
@@ -50,7 +54,6 @@ import {
 
 const SENSOR_MS = 100;
 const FRESH_MS = 1500; // una lectura de sensor más vieja que esto ya no se usa
-const IMAGE_ASPECT = 3 / 4; // ancho/alto de la imagen de la cámara en vertical con ratio="4:3" (se encaja sin recorte)
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
 function pointTime(p) {
@@ -60,8 +63,12 @@ function pointTime(p) {
 }
 
 // Rumbo y elevación de la cámara con todas las fuentes disponibles; refresca la pantalla cada 100 ms.
-function useHeading(active) {
+// v0.9 — landscape: el rumbo de la cámara (eje −Z) de los sensores no cambia al girar el teléfono; sólo la brújula
+// del sistema (rumbo del borde superior) se corrige ±90° según hacia qué lado se giró (lo dice la gravedad).
+function useHeading(active, landscape) {
   const refs = useRef({ compass: null, motion: null, magacc: null, accel: null });
+  const landRef = useRef(!!landscape);
+  landRef.current = !!landscape;
   const smooth = useRef({ heading: null, elevation: null });
   const [state, setState] = useState({ heading: null, elevation: 0, source: null, accuracy: null, fieldUT: null });
 
@@ -121,6 +128,7 @@ function useHeading(active) {
               const prev = r.accel;
               // paso bajo para quitar el balanceo del kayak
               r.accel = prev ? { x: prev.x + 0.3 * (a.x - prev.x), y: prev.y + 0.3 * (a.y - prev.y), z: prev.z + 0.3 * (a.z - prev.z) } : a;
+              r.accelT = { t: Date.now() };
             }),
           );
           keep(
@@ -150,8 +158,9 @@ function useHeading(active) {
         elevation = r.magacc.elevation;
         source = 'magnetómetro';
       } else if (c) {
-        deg = c.deg;
-        source = 'brújula';
+        // En horizontal sólo sirve si se sabe hacia qué lado está girado (acelerómetro); si no, se usa el GPS.
+        deg = landRef.current ? compassToCamera(c.deg, fresh(r.accelT) ? screenRotationFromGravity(r.accel) : null) : c.deg;
+        source = isNum(deg) ? 'brújula' : null;
       }
       if (!isNum(elevation) && fresh(r.magacc)) elevation = r.magacc.elevation;
       const s = smooth.current;
@@ -247,7 +256,10 @@ export default function ReturnHomeScreen({ trip, track, myPos, onBack, target: c
   const [camError, setCamError] = useState(null);
   const [area, setArea] = useState(null); // { w, h } del área bajo la barra superior
   const camOk = !!(perm && perm.granted) && !camError;
-  const sensors = useHeading(true);
+  const win = useWindowDimensions();
+  const view = arViewForLayout(area ? area.w : win.width, area ? area.h : win.height);
+  const land = view.landscape;
+  const sensors = useHeading(true, land);
   const { pos, motion, gpsDenied } = usePosition(myPos, watchGps);
   // Pide el permiso de cámara una vez al entrar (si se niega, la navegación sigue con flecha y panel).
   const askedCam = useRef(false);
@@ -258,17 +270,19 @@ export default function ReturnHomeScreen({ trip, track, myPos, onBack, target: c
     }
   }, [perm, requestPerm]);
 
-  const isSpot = !!(customTarget && typeof customTarget.lat === 'number' && typeof customTarget.lon === 'number');
-  const spotLat = isSpot ? customTarget.lat : null;
-  const spotLon = isSpot ? customTarget.lon : null;
+  // Punto de pesca (desde "Mis puntos" o una ★ del mapa): no depende de "voy de regreso"; sin punto = zarpe.
+  const spot = arTargetFrom(customTarget);
+  const isSpot = !!spot;
+  const spotLat = isSpot ? spot.lat : null;
+  const spotLon = isSpot ? spot.lon : null;
   const target = useMemo(
     () => (spotLat !== null ? { lat: spotLat, lon: spotLon } : departurePoint(trip, track)),
     [spotLat, spotLon, trip, track],
   );
-  const targetName = isSpot ? customTarget.name || 'Punto' : 'Zarpe';
+  const targetName = isSpot ? spot.name : 'Zarpe';
 
   const head = chooseHeading({ sensorDeg: sensors.heading, sensorSource: sensors.source, courseDeg: motion.courseDeg, speedMps: motion.speedMps });
-  const img = area ? fitRect(area.w, area.h, IMAGE_ASPECT) : null;
+  const img = area ? fitRect(area.w, area.h, view.imageAspect) : null;
   const guide = computeArGuide({
     me: pos,
     target,
@@ -276,7 +290,7 @@ export default function ReturnHomeScreen({ trip, track, myPos, onBack, target: c
     elevationDeg: head.source === 'gps' ? 0 : sensors.elevation,
     width: img ? img.w : 300,
     height: img ? img.h : 400,
-    hFovDeg: AR_HFOV_DEG,
+    hFovDeg: view.hFovDeg,
     speedMps: motion.speedMps,
   });
   const rel = guide && guide.hasHeading ? relativeAngle(guide.bearingDeg, head.deg) : null;
@@ -350,7 +364,7 @@ export default function ReturnHomeScreen({ trip, track, myPos, onBack, target: c
           <Text style={styles.backText}>‹ Volver</Text>
         </Pressable>
         <Text style={styles.title} numberOfLines={1}>
-          {isSpot ? `Ir a ${targetName}` : 'Vuelta a casa'}
+          {arTitle(spot)}
         </Text>
       </View>
 
@@ -365,7 +379,7 @@ export default function ReturnHomeScreen({ trip, track, myPos, onBack, target: c
         ) : null}
 
         {/* Instrucción arriba */}
-        <View style={styles.topStrip} pointerEvents="box-none">
+        <View style={[styles.topStrip, land && { right: SIDE_W + 16 }]} pointerEvents="box-none">
           {!target ? (
             <Text style={styles.turnText}>{isSpot ? 'Punto sin coordenadas' : 'Sin punto de zarpe guardado'}</Text>
           ) : !guide ? (
@@ -391,10 +405,10 @@ export default function ReturnHomeScreen({ trip, track, myPos, onBack, target: c
         </View>
 
         {/* Flecha + panel abajo */}
-        <View style={styles.bottomArea} pointerEvents="none">
+        <View style={[styles.bottomArea, land ? styles.sideArea : styles.bottomFull]} pointerEvents="none">
           {guide && guide.hasHeading && isNum(rel) ? (
             <View style={styles.arrowWrap}>
-              <NavArrow angle={rel} aligned={turn.state === 'aligned'} dim={arrived} size={area && area.h < 520 ? 88 : 110} />
+              <NavArrow angle={rel} aligned={turn.state === 'aligned'} dim={arrived} size={land ? Math.min(88, Math.max(64, (area ? area.h : 300) - 220)) : area && area.h < 520 ? 88 : 110} />
             </View>
           ) : null}
 
@@ -435,8 +449,8 @@ export default function ReturnHomeScreen({ trip, track, myPos, onBack, target: c
                 </Text>
               </View>
             </View>
-            <Text style={styles.foot} numberOfLines={1}>
-              {head.source ? `Rumbo: ${head.source}` : 'Rumbo: sin datos'} · Ruta directa: ojo con rocas y rompientes
+            <Text style={styles.foot} numberOfLines={2}>
+              {head.source ? `Rumbo: ${head.source === 'gps' ? 'GPS' : head.source}` : 'Rumbo: sin datos'} · Ruta directa: ojo con rocas y rompientes
             </Text>
           </View>
         </View>
@@ -446,6 +460,7 @@ export default function ReturnHomeScreen({ trip, track, myPos, onBack, target: c
 }
 
 const PANEL = 'rgba(7,26,51,0.78)';
+const SIDE_W = 300; // ancho del panel de navegación con el teléfono horizontal
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#000' },
   top: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.navy, paddingHorizontal: 12, minHeight: 48 },
@@ -488,16 +503,18 @@ const styles = StyleSheet.create({
   hint: { color: '#D6E2F0', fontSize: 13, fontWeight: '600', marginTop: 4, textAlign: 'center' },
   camBtn: { marginTop: 8, backgroundColor: colors.green, borderRadius: 10, paddingVertical: 8, paddingHorizontal: 14, minHeight: 40, justifyContent: 'center' },
   camBtnText: { color: colors.white, fontSize: 14, fontWeight: '600' },
-  bottomArea: { position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 10, elevation: 10, alignItems: 'center', paddingHorizontal: 10, paddingBottom: 10 },
+  bottomArea: { position: 'absolute', right: 0, bottom: 0, zIndex: 10, elevation: 10, alignItems: 'center', paddingHorizontal: 10, paddingBottom: 10 },
+  bottomFull: { left: 0 },
+  sideArea: { top: 0, width: SIDE_W + 10, justifyContent: 'flex-end', paddingTop: 8, paddingBottom: 8 },
   arrowWrap: { marginBottom: 10 },
   hud: { alignSelf: 'stretch', backgroundColor: PANEL, borderRadius: 14, paddingVertical: 8, paddingHorizontal: 6, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' },
   hudRow: { flexDirection: 'row' },
   cell: { flex: 1, alignItems: 'center', paddingHorizontal: 2 },
-  label: { color: '#9FB3CC', fontSize: 10, fontWeight: '700', letterSpacing: 0.5 },
+  label: { color: '#B7C8DC', fontSize: 11, fontWeight: '700', letterSpacing: 0.4 },
   value: { color: colors.white, fontSize: 18, fontWeight: '600', marginTop: 1 },
   unit: { color: NAV_GREEN, fontSize: 13, fontWeight: '600' },
   value2: { color: colors.white, fontSize: 15, fontWeight: '700', marginTop: 1 },
-  small: { color: '#9FB3CC', fontSize: 11, fontWeight: '600' },
+  small: { color: '#B7C8DC', fontSize: 12, fontWeight: '600' },
   sep: { height: 1, backgroundColor: 'rgba(255,255,255,0.12)', marginVertical: 6, marginHorizontal: 6 },
-  foot: { color: '#9FB3CC', fontSize: 10.5, fontWeight: '600', textAlign: 'center', marginTop: 6 },
+  foot: { color: '#B7C8DC', fontSize: 12, fontWeight: '600', textAlign: 'center', marginTop: 6 },
 });

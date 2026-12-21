@@ -1,16 +1,19 @@
 // v0.5 — Celebración al subir de nivel o ganar una medalla (justo después de guardar una captura):
 // confeti hecho con Animated.View, la(s) medalla(s) nueva(s) y el nivel/rango.
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Animated, Dimensions, Easing, Modal, ScrollView, StyleSheet, Text, Vibration, View } from 'react-native';
+import { Animated, Easing, Modal, ScrollView, StyleSheet, Text, Vibration, View, useWindowDimensions } from 'react-native';
 import Medal from './Medal';
 import { BigButton } from './ui';
 import { colors, shadow } from '../theme';
+
+// v0.9: las ventanas también funcionan con el teléfono horizontal (en iOS el Modal es vertical por defecto)
+const ORIENTATIONS = ['portrait', 'landscape'];
 
 const CONFETTI_COLORS = ['#FF8A00', '#FFD54A', '#17A589', '#1D4E89', '#C1121F', '#FFFFFF', '#6C3483'];
 const N = 36;
 
 function Confetti() {
-  const { width, height } = Dimensions.get('window');
+  const { width, height } = useWindowDimensions();
   const pieces = useMemo(
     () =>
       Array.from({ length: N }).map((_, i) => ({
@@ -83,20 +86,23 @@ export default function Celebration({ data, onClose }) {
   const title = data.levelUp ? `¡Subiste al nivel ${data.levelUp.level}!` : medals.length > 1 ? '¡Nuevas medallas!' : '¡Nueva medalla!';
   const shown = [...medals.filter((m) => m.kind === 'rank' && data.levelUp && m.level === data.levelUp.level), ...speciesMedals].slice(0, 4);
   const scale = pop.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] });
+  const win = useWindowDimensions();
+  const land = win.width > win.height;
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent supportedOrientations={ORIENTATIONS}>
       <View style={styles.backdrop}>
         <Confetti />
-        <Animated.View style={[styles.card, { opacity: pop, transform: [{ scale }] }]}>
-          <Text style={styles.party}>🎉</Text>
+        <Animated.View style={[styles.card, land && styles.cardLand, { maxHeight: win.height - 28, opacity: pop, transform: [{ scale }] }]}>
+          <ScrollView style={styles.cardScroll} contentContainerStyle={styles.cardBody} bounces={false}>
+          {!land ? <Text style={styles.party}>🎉</Text> : null}
           <Text style={styles.title}>{title}</Text>
           {data.levelUp ? <Text style={styles.rank}>Nuevo rango: {data.levelUp.rank}</Text> : null}
           {typeof data.points === 'number' ? <Text style={styles.points}>+{data.points} XP por esta captura</Text> : null}
           <ScrollView horizontal contentContainerStyle={styles.medals} showsHorizontalScrollIndicator={false}>
             {shown.map((m) => (
               <View key={m.id} style={styles.medalBox}>
-                <Medal medal={m} size={shown.length > 2 ? 84 : 110} />
+                <Medal medal={m} size={shown.length > 2 || land ? 84 : 110} />
                 <Text style={styles.medalTitle} numberOfLines={2}>
                   {m.title}
                 </Text>
@@ -106,6 +112,7 @@ export default function Celebration({ data, onClose }) {
           {medals.length > shown.length ? <Text style={styles.more}>y {medals.length - shown.length} más en tu colección</Text> : null}
           <BigButton title="¡Genial!" onPress={onClose} style={styles.btn} />
           <Text style={styles.small}>Mira todas tus medallas en el menú ☰ → Juego y medallas.</Text>
+          </ScrollView>
         </Animated.View>
       </View>
     </Modal>
@@ -114,14 +121,17 @@ export default function Celebration({ data, onClose }) {
 
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(3,10,22,0.78)', alignItems: 'center', justifyContent: 'center', padding: 14 },
-  card: { width: '100%', maxWidth: 420, backgroundColor: colors.white, borderRadius: 24, padding: 16, alignItems: 'center', ...shadow, elevation: 14 },
+  card: { width: '100%', maxWidth: 420, backgroundColor: colors.card, borderRadius: 24, padding: 16, alignItems: 'center', ...shadow, elevation: 14 },
+  cardLand: { maxWidth: 560 },
+  cardScroll: { alignSelf: 'stretch' },
+  cardBody: { alignItems: 'center' },
   party: { fontSize: 36 },
-  title: { fontSize: 22, fontWeight: '700', color: colors.navy, textAlign: 'center' },
+  title: { fontSize: 22, fontWeight: '700', color: colors.text, textAlign: 'center' },
   rank: { fontSize: 17, fontWeight: '700', color: colors.orangeDark, marginTop: 4, textAlign: 'center' },
   points: { fontSize: 16, fontWeight: '600', color: colors.green, marginTop: 6 },
   medals: { paddingVertical: 10, gap: 12, alignItems: 'flex-start' },
   medalBox: { alignItems: 'center', width: 120 },
-  medalTitle: { fontSize: 14, fontWeight: '600', color: colors.navy, textAlign: 'center', marginTop: 4 },
+  medalTitle: { fontSize: 14, fontWeight: '600', color: colors.text, textAlign: 'center', marginTop: 4 },
   more: { fontSize: 15, fontWeight: '700', color: colors.textSoft },
   btn: { alignSelf: 'stretch', marginTop: 10 },
   small: { fontSize: 14, color: colors.textSoft, marginTop: 6, textAlign: 'center' },

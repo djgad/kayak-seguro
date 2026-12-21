@@ -1,8 +1,8 @@
 // Bitácora de pesca (PRIVADA): historial de zarpes (con "Ver ruta"), todas tus capturas con totales por especie
 // y el "Mapa de capturas" (v4) con color por especie y filtro.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Dimensions, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Banner, BigButton, Card, Header } from '../components/ui';
+import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Banner, BigButton, Card, Chip, Header } from '../components/ui';
 import KayakMap from '../components/MapView';
 import TripRouteModal from '../components/TripRouteModal';
 import { colors, sizes } from '../theme';
@@ -25,44 +25,54 @@ function CatchesMap({ catches, offlineRanges }) {
   const data = useMemo(() => catchMapData(shown), [shown]);
   const [fit, setFit] = useState(1);
   useEffect(() => setFit((f) => f + 1), [filter, catches.length]);
-  return (
+  const win = useWindowDimensions();
+  // v0.9: con el teléfono horizontal, filtros a la izquierda y mapa a la derecha
+  const land = win.width > win.height && win.width >= 560;
+  const chips = (
+    <View style={[styles.chips, land && styles.chipsCol]}>
+      <Chip label={`Todas (${legend.reduce((a, l) => a + l.count, 0)})`} on={!filter} onPress={() => setFilter(null)} />
+      {legend.map((l) => {
+        const on = filter === l.key;
+        return <Chip key={l.key} label={`${l.label} (${l.count})`} dot={l.color} on={on} onPress={() => setFilter(on ? null : l.key)} />;
+      })}
+    </View>
+  );
+  const notes = (
     <>
-      <View style={styles.chips}>
-        <Pressable onPress={() => setFilter(null)} style={[styles.chip, !filter && styles.chipOn]} accessibilityRole="button" accessibilityState={{ selected: !filter }}>
-          <Text style={[styles.chipText, !filter && styles.chipTextOn]}>Todas ({legend.reduce((a, l) => a + l.count, 0)})</Text>
-        </Pressable>
-        {legend.map((l) => {
-          const on = filter === l.key;
-          return (
-            <Pressable
-              key={l.key}
-              onPress={() => setFilter(on ? null : l.key)}
-              style={[styles.chip, { borderColor: l.color }, on && { backgroundColor: l.color }]}
-              accessibilityRole="button"
-              accessibilityState={{ selected: on }}
-            >
-              <View style={[styles.dot, { backgroundColor: l.color }]} />
-              <Text style={[styles.chipText, on && styles.chipTextOn]}>
-                {l.label} ({l.count})
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      <View style={[styles.mapBox, { height: Math.max(260, Math.round(Dimensions.get('window').height * 0.5)) }]}>
-        <KayakMap
-          track={[]}
-          kayakers={[]}
-          follow={false}
-          baseUrl={supabaseUrl}
-          catches={data.markers}
-          catchLegend={data.legend}
-          fitKey={data.markers.length ? `f${fit}` : null}
-          offlineRanges={offlineRanges}
-        />
-      </View>
       {!data.markers.length ? <Text style={styles.small}>Aún no hay capturas con posición GPS para mostrar en el mapa.</Text> : null}
       <Text style={styles.small}>Toca un punto para ver la especie, talla y hora. 🔒 Sólo tú ves este mapa.</Text>
+    </>
+  );
+  const map = (
+    <View style={[styles.mapBox, land ? { flex: 1, height: Math.max(220, win.height - 170) } : { height: Math.max(260, Math.round(win.height * 0.5)) }]}>
+      <KayakMap
+        track={[]}
+        kayakers={[]}
+        follow={false}
+        baseUrl={supabaseUrl}
+        catches={data.markers}
+        catchLegend={data.legend}
+        fitKey={data.markers.length ? `f${fit}` : null}
+        offlineRanges={offlineRanges}
+      />
+    </View>
+  );
+  if (land) {
+    return (
+      <View style={styles.mapSplit}>
+        <ScrollView style={styles.mapSide} nestedScrollEnabled>
+          {chips}
+          {notes}
+        </ScrollView>
+        {map}
+      </View>
+    );
+  }
+  return (
+    <>
+      {chips}
+      {map}
+      {notes}
     </>
   );
 }
@@ -96,6 +106,8 @@ export default function LogbookScreen({ onBack, offlineRanges, shareCatches }) {
   useEffect(() => addCatchQueueListener(setQueued), []);
 
   const all = useMemo(() => [...queued.map(queuedToCatch), ...catches], [queued, catches]);
+  const win = useWindowDimensions();
+  const land = win.width > win.height && win.width >= 560;
   const totals = useMemo(() => speciesTotals(all), [all]);
 
   const remove = (c) => {
@@ -123,6 +135,7 @@ export default function LogbookScreen({ onBack, offlineRanges, shareCatches }) {
     <View style={styles.root}>
       <Header title="Bitácora de pesca" onBack={onBack} />
       <ScrollView contentContainerStyle={styles.body} scrollEnabled={tab !== 'map'} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} enabled={tab !== 'map'} />}>
+        {land && tab === 'map' ? null : (
         <Banner
           tone="ok"
           text={
@@ -131,6 +144,7 @@ export default function LogbookScreen({ onBack, offlineRanges, shareCatches }) {
               : '🔒 Tu bitácora es privada: nadie ve tus capturas ni van en el informe de emergencia. Sólo se suman conteos anónimos por zona de ~500 m al mapa de pique (puedes apagarlo en Configuración).'
           }
         />
+        )}
         <View style={styles.tabs}>
           <Pressable style={[styles.tab, tab === 'catches' && styles.tabOn]} onPress={() => setTab('catches')} accessibilityRole="tab">
             <Text style={[styles.tabText, tab === 'catches' && styles.tabTextOn]}>Capturas ({all.length})</Text>
@@ -217,40 +231,28 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 52,
     borderWidth: 2,
-    borderColor: colors.navy,
+    borderColor: colors.text,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.white,
+    backgroundColor: colors.card,
     paddingHorizontal: 4,
     borderRadius: sizes.radius,
   },
-  tabOn: { backgroundColor: colors.navy },
-  tabText: { fontSize: 15, fontWeight: '700', color: colors.navy, textAlign: 'center' },
+  tabOn: { backgroundColor: colors.sea, borderColor: colors.sea },
+  tabText: { fontSize: 15, fontWeight: '700', color: colors.text, textAlign: 'center' },
   tabTextOn: { color: colors.white },
-  label: { fontSize: 13, fontWeight: '600', color: colors.textSoft, textTransform: 'uppercase', marginBottom: 6 },
-  totRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
-  totName: { fontSize: sizes.font, fontWeight: '600', color: colors.navy },
-  totVal: { fontSize: sizes.font, color: colors.text },
+  label: { fontSize: 13, fontWeight: '700', color: colors.textSoft, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 },
+  totRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingVertical: 4, gap: 10 },
+  totName: { fontSize: sizes.font, fontWeight: '600', color: colors.text, flexShrink: 1 },
+  totVal: { fontSize: 15, color: colors.text, textAlign: 'right', flexShrink: 1 },
   rowTop: { flexDirection: 'row', alignItems: 'center' },
-  title: { fontSize: 17, fontWeight: '700', color: colors.navy },
+  title: { fontSize: 17, fontWeight: '700', color: colors.text },
   text: { fontSize: sizes.font, color: colors.text, marginTop: 2 },
   small: { fontSize: sizes.fontSmall, color: colors.textSoft, marginTop: 3 },
   del: { minWidth: 96, marginLeft: 8 },
   mapBox: { borderRadius: sizes.radius, overflow: 'hidden', marginVertical: 6 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
-  chip: {
-    minHeight: sizes.chip,
-    paddingHorizontal: 14,
-    borderRadius: sizes.chip / 2,
-    borderWidth: 2,
-    borderColor: colors.navy,
-    backgroundColor: colors.white,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  chipOn: { backgroundColor: colors.navy },
-  chipText: { fontSize: 16, fontWeight: '600', color: colors.navy },
-  chipTextOn: { color: colors.white },
-  dot: { width: 14, height: 14, borderRadius: 7, marginRight: 6, borderWidth: 2, borderColor: colors.white },
+  chipsCol: { flexDirection: 'column', alignItems: 'stretch', flexWrap: 'nowrap', marginTop: 0 },
+  mapSplit: { flexDirection: 'row', gap: 10, marginTop: 4 },
+  mapSide: { width: 210, flexGrow: 0 },
 });

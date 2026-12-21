@@ -32,6 +32,6 @@ const styles = StyleSheet.create({
   hero: { backgroundColor: colors.navy, borderRadius: 14, padding: 16, marginBottom: 16, alignItems: 'center' },
   logo: { fontSize: 38 },
   title: { fontSize: 26, fontWeight: '700', color: colors.white, marginTop: 4 },
-  h: { fontSize: sizes.fontBig, fontWeight: '700', color: colors.navy, marginBottom: 8 },
+  h: { fontSize: sizes.fontBig, fontWeight: '700', color: colors.text, marginBottom: 8 },
   p: { fontSize: sizes.font, color: colors.text, lineHeight: 22, marginBottom: 10 },
 });

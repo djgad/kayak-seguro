@@ -8,10 +8,13 @@ import { CloseButton } from './Alerts';
 import { colors } from '../theme';
 import { formatClock } from '../logic';
 
+// v0.9: las ventanas también funcionan con el teléfono horizontal (en iOS el Modal es vertical por defecto)
+const ORIENTATIONS = ['portrait', 'landscape'];
+
 export default function SosPendingModal({ pending, visible, onCall137, onRetry, onCancelSos, onHide, alarmPlaying, onStopAlarm, waPanel }) {
   if (!pending || !visible) return null;
   return (
-    <Modal visible animationType="fade" onRequestClose={onHide} statusBarTranslucent>
+    <Modal visible animationType="fade" onRequestClose={onHide} statusBarTranslucent supportedOrientations={ORIENTATIONS}>
       <View style={styles.full}>
         <ScrollView contentContainerStyle={styles.scroll}>
           <Text style={styles.tag}>{pending.kind === 'vuelco' ? 'SOS POR POSIBLE VUELCO' : 'SOS ACTIVADO'}</Text>
@@ -33,7 +36,7 @@ export default function SosPendingModal({ pending, visible, onCall137, onRetry, 
 
 const styles = StyleSheet.create({
   full: { flex: 1, backgroundColor: colors.red },
-  scroll: { padding: 16, paddingTop: 56, paddingBottom: 40 },
+  scroll: { padding: 16, paddingTop: 44, paddingBottom: 40, width: '100%', maxWidth: 680, alignSelf: 'center' },
   tag: { fontSize: 15, fontWeight: '700', letterSpacing: 1, color: colors.white, marginBottom: 8 },
   big: { fontSize: 24, fontWeight: '700', color: colors.white, marginBottom: 12 },
   text: { fontSize: 17, fontWeight: '700', color: colors.white, marginBottom: 12, lineHeight: 22 },

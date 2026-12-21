@@ -40,6 +40,18 @@ El proyecto ya trae lo necesario para compilarlo en GitHub sin instalar nada en 
 el archivo `.github/workflows/android-apk.yml` genera `app-release.apk` en la pestaña Actions del repositorio.
 Alternativa: Expo EAS (`npx eas build -p android --profile preview`), que pide una cuenta gratuita de expo.dev.
 
+## Google Play (versión 0.8)
+Hay dos compilaciones, elegidas con la variable `KS_DIST` (ver `app/app.config.js`):
+- `KS_DIST=github` (por defecto) → el APK de siempre (`android-apk.yml`), con SMS automático de emergencia.
+- `KS_DIST=play` → el `.aab` para Google Play (`android-play.yml`, se ejecuta a mano y necesita la clave de subida
+  en los secretos del repo). Sin `SEND_SMS` ni ubicación "todo el tiempo", que Play no aprueba para esta app:
+  el SMS se abre listo en la app de Mensajes y la ruta se sigue registrando con el servicio en primer plano.
+
+Todo lo necesario para publicar está en `docs/play-store/` (empieza por `checklist.md`). La política de privacidad,
+la página para eliminar la cuenta y las normas del chat están en `docs/` y se publican con GitHub Pages.
+Migraciones nuevas, **aún sin aplicar**: `0007_delete_account.sql` (eliminar mi cuenta), `0008_security_hardening.sql`
+y `0009_chat_moderation.sql` (reportar y bloquear en el chat).
+
 ## Alternativa local: servidor en el PC (sin internet)
 La carpeta `server/` sigue funcionando como antes para pruebas en una red Wi-Fi local, sin Supabase
 (ver `server/README_SERVIDOR.md`: `npm install`, `npm start`, `npm run simulate`, outbox en `/dev/outbox`).

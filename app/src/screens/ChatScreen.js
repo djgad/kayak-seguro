@@ -4,7 +4,7 @@
 // - "Reproducir audios automáticamente": los audios nuevos que llegan con la pantalla abierta suenan en orden.
 // Nada se envía sin que el usuario toque "Enviar" o mantenga presionado el botón de hablar.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Linking, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Linking, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import {
   RecordingPresets,
   createAudioPlayer,
@@ -18,6 +18,7 @@ import { Header } from '../components/ui';
 import Gradient from '../components/Gradient';
 import { colors, gradients, shadow } from '../theme';
 import { api } from '../data';
+import { splitLayout } from '../uiLogic';
 import {
   CHAT_MAX_CHARS,
   CHAT_RADIUS_KM,
@@ -331,24 +332,28 @@ export default function ChatScreen({
   };
 
   const data = useMemo(() => [...(messages || [])].reverse(), [messages]);
+  const win = useWindowDimensions();
+  const layout = splitLayout(win.width, win.height, { minSide: 250, maxSide: 330, ratio: 0.36 });
   const elapsed = rec ? Math.max(recState.durationMillis || 0, Date.now() - rec.startedAt) : 0;
 
-  return (
-    <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Header title="Chat y walkie-talkie" icon="📻" onBack={onBack} />
-      <View style={styles.info}>
-        <Text style={styles.infoText}>📍 Kayakistas a menos de {CHAT_RADIUS_KM} km · últimas 24 h</Text>
-        <View style={styles.autoRow}>
-          <Text style={styles.autoText}>Reproducir audios automáticamente</Text>
-          <Switch
-            value={!!autoplay}
-            onValueChange={onToggleAutoplay}
-            trackColor={{ true: colors.green, false: colors.border }}
-            thumbColor={colors.white}
-            accessibilityLabel="Reproducir audios automáticamente"
-          />
-        </View>
+  const info = (
+    <View style={styles.info}>
+      <Text style={styles.infoText}>📍 Kayakistas a menos de {CHAT_RADIUS_KM} km · últimas 24 h</Text>
+      <View style={styles.autoRow}>
+        <Text style={styles.autoText}>Reproducir audios automáticamente</Text>
+        <Switch
+          value={!!autoplay}
+          onValueChange={onToggleAutoplay}
+          trackColor={{ true: colors.green, false: colors.border }}
+          thumbColor={colors.white}
+          accessibilityLabel="Reproducir audios automáticamente"
+        />
       </View>
+    </View>
+  );
+
+  const messagesArea = (
+    <>
       {!position ? (
         <Pressable onPress={onRequestPosition} style={styles.noGps} accessibilityRole="button">
           <Text style={styles.noGpsText}>📡 Necesitamos tu posición GPS para el chat. Toca para activarla.</Text>
@@ -393,54 +398,83 @@ export default function ChatScreen({
           {sending ? <ActivityIndicator color={colors.navy} /> : <Text style={styles.sendText}>Enviar</Text>}
         </Pressable>
       </View>
+    </>
+  );
 
-      <View style={styles.walkie}>
-        <Gradient colors={gradients.header} />
-        <View style={styles.walkieSide}>
-          {rec ? (
-            <>
-              <Text style={styles.recLabel}>● Grabando</Text>
-              <Text style={styles.recTime}>
-                {formatDurationMs(elapsed)} / {formatDurationMs(WALKIE_MAX_MS)}
-              </Text>
-              <View style={styles.meter}>
-                {levels.map((l, i) => (
-                  <View key={i} style={[styles.bar, { height: 6 + Math.round(l * 34) }]} />
-                ))}
-              </View>
-            </>
-          ) : uploading ? (
-            <>
-              <ActivityIndicator color={colors.white} />
-              <Text style={styles.walkieHint}>Enviando audio…</Text>
-            </>
-          ) : (
-            <Text style={styles.walkieHint}>{hint || 'Mantén presionado para hablar y suelta para enviar (máx. 60 s).'}</Text>
-          )}
-        </View>
-        <Pressable
-          onPressIn={onPressIn}
-          onPressOut={onPressOut}
-          disabled={uploading}
-          style={[styles.ptt, rec && styles.pttOn, uploading && { opacity: 0.5 }]}
-          accessibilityRole="button"
-          accessibilityLabel="Mantén para hablar"
-          accessibilityHint="Graba mientras lo mantienes presionado y envía al soltar"
-        >
-          <Text style={styles.pttIcon}>🎙️</Text>
-          <Text style={[styles.pttText, rec && { color: colors.white }]}>{rec ? 'Suelta para enviar' : 'Mantén para hablar'}</Text>
-        </Pressable>
+  const walkie = (
+    <View style={[styles.walkie, layout.landscape && styles.walkieCol]}>
+      <Gradient colors={gradients.header} />
+      <View style={[styles.walkieSide, layout.landscape && styles.walkieSideCol]}>
+        {rec ? (
+          <>
+            <Text style={styles.recLabel}>● Grabando</Text>
+            <Text style={styles.recTime}>
+              {formatDurationMs(elapsed)} / {formatDurationMs(WALKIE_MAX_MS)}
+            </Text>
+            <View style={styles.meter}>
+              {levels.map((l, i) => (
+                <View key={i} style={[styles.bar, { height: 6 + Math.round(l * 34) }]} />
+              ))}
+            </View>
+          </>
+        ) : uploading ? (
+          <>
+            <ActivityIndicator color={colors.white} />
+            <Text style={styles.walkieHint}>Enviando audio…</Text>
+          </>
+        ) : (
+          <Text style={[styles.walkieHint, layout.landscape && { textAlign: 'center' }]}>
+            {hint || 'Mantén presionado para hablar y suelta para enviar (máx. 60 s).'}
+          </Text>
+        )}
       </View>
+      <Pressable
+        onPressIn={onPressIn}
+        onPressOut={onPressOut}
+        disabled={uploading}
+        style={[styles.ptt, layout.landscape && styles.pttSmall, rec && styles.pttOn, uploading && { opacity: 0.5 }]}
+        accessibilityRole="button"
+        accessibilityLabel="Mantén para hablar"
+        accessibilityHint="Graba mientras lo mantienes presionado y envía al soltar"
+      >
+        <Text style={styles.pttIcon}>🎙️</Text>
+        <Text style={[styles.pttText, rec && { color: colors.white }]}>{rec ? 'Suelta para enviar' : 'Mantén para hablar'}</Text>
+      </Pressable>
+    </View>
+  );
+
+  // v0.9: con el teléfono horizontal, mensajes a la izquierda y walkie-talkie a la derecha.
+  if (layout.landscape) {
+    return (
+      <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <Header title="Chat y walkie-talkie" icon="📻" onBack={onBack} />
+        <View style={styles.split}>
+          <View style={styles.mainCol}>{messagesArea}</View>
+          <View style={[styles.sideCol, { width: layout.side }]}>
+            {info}
+            {walkie}
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    );
+  }
+
+  return (
+    <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <Header title="Chat y walkie-talkie" icon="📻" onBack={onBack} />
+      {info}
+      {messagesArea}
+      {walkie}
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
-  info: { backgroundColor: colors.white, paddingHorizontal: 14, paddingTop: 6, paddingBottom: 2, borderBottomWidth: 1, borderBottomColor: colors.borderSoft },
-  infoText: { fontSize: 15, fontWeight: '600', color: colors.sea },
+  info: { backgroundColor: colors.card, paddingHorizontal: 14, paddingTop: 6, paddingBottom: 2, borderBottomWidth: 1, borderBottomColor: colors.borderSoft },
+  infoText: { fontSize: 14, fontWeight: '600', color: colors.sea },
   autoRow: { flexDirection: 'row', alignItems: 'center', minHeight: 48 },
-  autoText: { flex: 1, fontSize: 15, fontWeight: '600', color: colors.navy },
+  autoText: { flex: 1, fontSize: 15, fontWeight: '600', color: colors.text },
   noGps: { backgroundColor: colors.amberSoft, padding: 12, minHeight: 48, justifyContent: 'center' },
   noGpsText: { color: colors.amberText, fontWeight: '700', fontSize: 15 },
   error: { color: colors.red, fontWeight: '600', fontSize: 15, paddingHorizontal: 14, paddingTop: 6 },
@@ -453,21 +487,27 @@ const styles = StyleSheet.create({
   rowOther: { justifyContent: 'flex-start' },
   bubble: { maxWidth: '84%', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 9, ...shadow, elevation: 2 },
   bubbleMine: { backgroundColor: colors.orangeSoft, borderBottomRightRadius: 4 },
-  bubbleOther: { backgroundColor: colors.white, borderBottomLeftRadius: 4 },
+  bubbleOther: { backgroundColor: colors.card, borderBottomLeftRadius: 4 },
   meta: { fontSize: 13, color: colors.textSoft, fontWeight: '700', marginBottom: 3 },
-  name: { color: colors.navy, fontWeight: '700' },
+  name: { color: colors.text, fontWeight: '700' },
   body: { fontSize: 16, color: colors.text, lineHeight: 21 },
   voice: { flexDirection: 'row', alignItems: 'center', minHeight: 52, minWidth: 200 },
   playBtn: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
   playBtnOn: { backgroundColor: colors.green },
   playIcon: { color: colors.white, fontSize: 18, fontWeight: '700' },
-  voiceText: { fontSize: 15, fontWeight: '600', color: colors.navy },
+  voiceText: { fontSize: 15, fontWeight: '600', color: colors.text },
   voiceDur: { fontSize: 14, fontWeight: '700', color: colors.textSoft },
-  composer: { flexDirection: 'row', alignItems: 'flex-end', padding: 8, backgroundColor: colors.white, borderTopWidth: 1, borderTopColor: colors.borderSoft },
-  input: { flex: 1, minHeight: 52, maxHeight: 120, borderWidth: 2, borderColor: colors.navySoft, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, color: colors.text, backgroundColor: colors.white },
+  composer: { flexDirection: 'row', alignItems: 'flex-end', padding: 8, backgroundColor: colors.card, borderTopWidth: 1, borderTopColor: colors.borderSoft },
+  input: { flex: 1, minHeight: 52, maxHeight: 120, borderWidth: 2, borderColor: colors.navySoft, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, color: colors.text, backgroundColor: colors.card },
   sendBtn: { minHeight: 52, minWidth: 92, marginLeft: 8, borderRadius: 16, backgroundColor: colors.orange, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   sendText: { fontSize: 16, fontWeight: '700', color: colors.navy },
   walkie: { flexDirection: 'row', alignItems: 'center', padding: 12, overflow: 'hidden' },
+  walkieCol: { flex: 1, flexDirection: 'column', justifyContent: 'center', paddingVertical: 8 },
+  walkieSideCol: { flex: 0, minHeight: 0, paddingRight: 0, alignItems: 'center', marginBottom: 8 },
+  split: { flex: 1, flexDirection: 'row' },
+  mainCol: { flex: 1 },
+  sideCol: { borderLeftWidth: 1, borderLeftColor: colors.borderSoft, backgroundColor: colors.card },
+  pttSmall: { width: 108, height: 108, borderRadius: 54, borderWidth: 4 },
   walkieSide: { flex: 1, paddingRight: 10, minHeight: 72, justifyContent: 'center' },
   walkieHint: { color: colors.white, fontSize: 15, fontWeight: '600', lineHeight: 19 },
   recLabel: { color: '#FF6B6B', fontSize: 15, fontWeight: '700' },
@@ -476,6 +516,6 @@ const styles = StyleSheet.create({
   bar: { width: 5, borderRadius: 3, backgroundColor: colors.orange },
   ptt: { width: 128, height: 128, borderRadius: 64, backgroundColor: colors.orange, alignItems: 'center', justifyContent: 'center', borderWidth: 5, borderColor: colors.white, ...shadow, elevation: 8 },
   pttOn: { backgroundColor: colors.red, transform: [{ scale: 1.08 }] },
-  pttIcon: { fontSize: 28 },
+  pttIcon: { fontSize: 26 },
   pttText: { fontSize: 14, fontWeight: '700', color: colors.navy, textAlign: 'center', paddingHorizontal: 8 },
 });

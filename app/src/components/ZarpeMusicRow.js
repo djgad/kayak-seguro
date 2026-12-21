@@ -40,7 +40,7 @@ export default function ZarpeMusicRow() {
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8 },
-  title: { fontSize: 15, fontWeight: '700', color: colors.navy },
+  title: { fontSize: 15, fontWeight: '700', color: colors.text },
   sub: { fontSize: 13, fontWeight: '600', color: colors.textSoft, marginTop: 1 },
   switch: { transform: [{ scaleX: 1.2 }, { scaleY: 1.2 }], marginLeft: 10 },
 });

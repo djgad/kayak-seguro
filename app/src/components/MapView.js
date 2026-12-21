@@ -530,8 +530,14 @@ const KayakMap = forwardRef(function KayakMap(
     <View style={styles.wrap}>
       <WebView
         ref={web}
-        originWhitelist={['*']}
+        originWhitelist={hasOffline ? ['file://*', 'https://*'] : ['https://*', 'about:blank']}
         source={source}
+        // v0.7 (seguridad): el mapa nunca navega fuera de su página; los enlaces externos se abren en el navegador
+        onShouldStartLoadWithRequest={(req) => {
+          const u = req && req.url ? String(req.url) : '';
+          if (!req.isTopFrame || u.startsWith('about:') || u.startsWith('data:') || (hasOffline && u.startsWith('file://')) || u === source.baseUrl || (source.baseUrl && u.startsWith(source.baseUrl))) return true;
+          return false;
+        }}
         onMessage={onMessage}
         onLoadStart={() => {
           ready.current = false;
@@ -539,10 +545,10 @@ const KayakMap = forwardRef(function KayakMap(
         }}
         javaScriptEnabled
         domStorageEnabled
-        allowFileAccess
-        allowFileAccessFromFileURLs
-        allowUniversalAccessFromFileURLs
-        mixedContentMode="always"
+        allowFileAccess={hasOffline}
+        allowFileAccessFromFileURLs={hasOffline}
+        allowUniversalAccessFromFileURLs={false}
+        mixedContentMode="never"
         applicationNameForUserAgent="KayakSeguro/1.0"
         setSupportMultipleWindows={false}
         style={styles.web}
@@ -563,15 +569,15 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingHorizontal: 14,
     borderRadius: 12,
-    backgroundColor: colors.white,
+    backgroundColor: colors.card,
     borderWidth: 2,
     borderColor: colors.navy,
     justifyContent: 'center',
     elevation: 4,
   },
-  layerBtnText: { fontSize: 15, fontWeight: '700', color: colors.navy },
+  layerBtnText: { fontSize: 15, fontWeight: '700', color: colors.text },
   panel: {
-    backgroundColor: colors.white,
+    backgroundColor: colors.card,
     borderRadius: 12,
     borderWidth: 2,
     borderColor: colors.navy,
@@ -581,6 +587,6 @@ const styles = StyleSheet.create({
   },
   opt: { minHeight: 44, paddingHorizontal: 12, borderRadius: 8, justifyContent: 'center', marginVertical: 1 },
   optOn: { backgroundColor: colors.navy },
-  optText: { fontSize: 16, fontWeight: '600', color: colors.navy },
+  optText: { fontSize: 16, fontWeight: '600', color: colors.text },
   optTextOn: { color: colors.white },
 });

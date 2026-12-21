@@ -34,7 +34,7 @@ export default function SosWhatsAppPanel({ contacts, wa, onSend, showBusinessNot
           key={`${c.phone}-${i}`}
           variant="whatsapp"
           title={opened.has(c.phone) ? `✓ Abierto para ${c.name}` : `Enviar también a ${c.name}`}
-          subtitle={opened.has(c.phone) ? 'Tocar para abrir de nuevo' : formatPhone(c.phone)}
+          subtitle={opened.has(c.phone) ? 'Toca para abrir de nuevo' : formatPhone(c.phone)}
           onPress={() => onSend(c)}
         />
       ))}
@@ -51,8 +51,8 @@ const styles = StyleSheet.create({
   box: { borderRadius: 14, padding: 12, marginVertical: 6 },
   boxDark: { backgroundColor: 'rgba(0,0,0,0.22)' },
   boxLight: { backgroundColor: colors.greenSoft, borderWidth: 1.5, borderColor: colors.whatsapp },
-  title: { fontSize: 17, fontWeight: '700', color: colors.navy },
-  text: { fontSize: 15, fontWeight: '600', color: colors.navy, marginVertical: 4, lineHeight: 21 },
+  title: { fontSize: 17, fontWeight: '700', color: colors.text },
+  text: { fontSize: 15, fontWeight: '600', color: colors.text, marginVertical: 4, lineHeight: 21 },
   note: { fontSize: 13, fontWeight: '600', color: colors.textSoft, marginTop: 6 },
   light: { color: colors.white },
 });

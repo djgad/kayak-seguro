@@ -138,9 +138,9 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   body: { padding: sizes.pad, paddingBottom: 40 },
   p: { fontSize: sizes.font, color: colors.textSoft, lineHeight: 22, marginBottom: 8 },
-  name: { fontSize: sizes.fontBig, fontWeight: '700', color: colors.navy },
+  name: { fontSize: sizes.fontBig, fontWeight: '700', color: colors.text },
   phone: { fontSize: sizes.font, color: colors.text, marginTop: 2, marginBottom: 6 },
   email: { fontSize: sizes.fontSmall, color: colors.textSoft, marginTop: -4, marginBottom: 6 },
   editCard: { borderColor: colors.orange, borderWidth: 2 },
-  editTitle: { fontSize: sizes.fontBig, fontWeight: '700', color: colors.navy },
+  editTitle: { fontSize: sizes.fontBig, fontWeight: '700', color: colors.text },
 });

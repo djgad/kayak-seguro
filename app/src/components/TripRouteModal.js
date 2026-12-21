@@ -1,7 +1,7 @@
 // "Ver ruta" de un zarpe del historial: ruta completa (get_trip) en el mapa con inicio y fin, distancia,
 // duración y las capturas de ese zarpe (privadas).
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import KayakMap from './MapView';
 import { Banner, Card } from './ui';
 import { CloseButton } from './Alerts';
@@ -9,6 +9,9 @@ import { colors, sizes } from '../theme';
 import { api, supabaseUrl } from '../data';
 import { catchMapData } from '../catchMarkers';
 import { formatClockDay, formatDistance, formatDuration, routeSummary, statusInfo } from '../logic';
+
+// v0.9: las ventanas también funcionan con el teléfono horizontal (en iOS el Modal es vertical por defecto)
+const ORIENTATIONS = ['portrait', 'landscape'];
 
 export default function TripRouteModal({ trip, onClose, offlineRanges }) {
   const [full, setFull] = useState(null);
@@ -50,14 +53,18 @@ export default function TripRouteModal({ trip, onClose, offlineRanges }) {
   const map = useMemo(() => catchMapData(catches), [catches]);
   if (!trip) return null;
   const st = statusInfo((full && full.status) || trip.status);
+  const win = useWindowDimensions();
+  // v0.9: con el teléfono horizontal, mapa a la izquierda y resumen a la derecha
+  const land = win.width > win.height && win.width >= 560;
 
   return (
-    <Modal visible animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible animationType="slide" onRequestClose={onClose} statusBarTranslucent supportedOrientations={ORIENTATIONS}>
       <View style={styles.root}>
-        <View style={styles.header}>
+        <View style={[styles.header, land && styles.headerLand]}>
           <Text style={styles.title}>Ruta del {formatClockDay(trip.departedAt)}</Text>
         </View>
-        <View style={styles.mapBox}>
+        <View style={land ? styles.split : styles.flex}>
+        <View style={land ? styles.flex : styles.mapBox}>
           <KayakMap
             track={track}
             kayakers={[]}
@@ -75,7 +82,7 @@ export default function TripRouteModal({ trip, onClose, offlineRanges }) {
             </View>
           ) : null}
         </View>
-        <ScrollView contentContainerStyle={styles.body}>
+        <ScrollView style={land ? { width: Math.round(win.width * 0.42), flexGrow: 0 } : styles.flex} contentContainerStyle={styles.body}>
           {error ? <Banner tone="warn" text={`No se pudo cargar la ruta: ${error}`} /> : null}
           <Card>
             <Text style={styles.big}>
@@ -83,7 +90,7 @@ export default function TripRouteModal({ trip, onClose, offlineRanges }) {
               {summary.durationMs !== null ? ` · ${formatDuration(summary.durationMs)}` : ''}
             </Text>
             <Text style={styles.small}>
-              {st.label} · {summary.points} puntos GPS · {catches.length} captura(s)
+              {st.label} · {summary.points} puntos GPS · {catches.length} {catches.length === 1 ? 'captura' : 'capturas'}
             </Text>
             {!loading && full && track.length < 2 ? <Text style={styles.small}>Este zarpe no tiene ruta registrada (o tiene un solo punto).</Text> : null}
             {catches.map((c) => (
@@ -97,6 +104,7 @@ export default function TripRouteModal({ trip, onClose, offlineRanges }) {
           </Card>
           <CloseButtonDark onPress={onClose} />
         </ScrollView>
+        </View>
       </View>
     </Modal>
   );
@@ -115,9 +123,12 @@ const styles = StyleSheet.create({
   header: { backgroundColor: colors.navy, padding: sizes.pad, paddingTop: 40 },
   title: { color: colors.white, fontSize: 18, fontWeight: '700' },
   mapBox: { height: 340 },
+  headerLand: { paddingTop: 12, paddingVertical: 10 },
+  split: { flex: 1, flexDirection: 'row' },
+  flex: { flex: 1 },
   loading: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
   body: { padding: sizes.pad, paddingBottom: 40 },
-  big: { fontSize: 19, fontWeight: '700', color: colors.navy },
+  big: { fontSize: 19, fontWeight: '700', color: colors.text },
   small: { fontSize: sizes.fontSmall, color: colors.textSoft, marginTop: 4 },
   line: { fontSize: sizes.font, color: colors.text, marginTop: 2 },
   closeWrap: { backgroundColor: colors.navy, borderRadius: 14, padding: 4, marginTop: 8 },

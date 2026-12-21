@@ -1,15 +1,70 @@
 // Ingreso / registro con correo y contraseña (Supabase Auth) y "Continuar con Google" (si está configurado).
 import React, { useEffect, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Alert,
+  ImageBackground,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import Constants from 'expo-constants';
 import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
 import * as Crypto from 'expo-crypto';
-import { BigButton, Field } from '../components/ui';
+import { BigButton } from '../components/ui';
 import { colors, sizes } from '../theme';
 import { auth } from '../data';
 
 WebBrowser.maybeCompleteAuthSession();
+
+// v0.9 — fondo ilustrado original (kayak de pesca al atardecer; generado con tools/make_art.py)
+const BG_PORTRAIT = require('../../assets/images/login-bg.jpg');
+const BG_LANDSCAPE = require('../../assets/images/login-bg-land.jpg');
+
+// Velo oscuro: deja ver el cielo y el kayak arriba y oscurece hacia abajo, donde va el formulario.
+function Veil({ landscape }) {
+  const stops = landscape
+    ? [
+        [0, 0.15],
+        [0.5, 0.25],
+        [1, 0.75],
+      ]
+    : [
+        [0, 0.2],
+        [0.3, 0.05],
+        [0.5, 0.45],
+        [1, 0.9],
+      ];
+  return (
+    <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none" pointerEvents="none">
+      <Defs>
+        <LinearGradient id="loginVeil" x1="0" y1="0" x2="0" y2="1">
+          {stops.map(([o, a]) => (
+            <Stop key={o} offset={o} stopColor="#05091C" stopOpacity={a} />
+          ))}
+        </LinearGradient>
+      </Defs>
+      <Rect x="0" y="0" width="100%" height="100%" fill="url(#loginVeil)" />
+    </Svg>
+  );
+}
+
+// Campo claro sobre la tarjeta oscura (etiqueta blanca, caja blanca con texto azul marino).
+function LoginField({ label, ...props }) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>{label}</Text>
+      <TextInput placeholderTextColor={colors.muted} style={styles.input} accessibilityLabel={label} {...props} />
+    </View>
+  );
+}
 
 const extra = (Constants.expoConfig && Constants.expoConfig.extra) || {};
 const googleAndroidClientId = extra.googleAndroidClientId || '';
@@ -115,76 +170,166 @@ export default function LoginScreen({ onLoggedIn, onOpenSettings }) {
     }
   };
 
-  return (
-    <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-        <View style={styles.hero}>
-          <Text style={styles.logo}>🛶</Text>
-          <Text style={styles.title}>Kayak Seguro</Text>
-          <Text style={styles.subtitle}>Marca tu zarpe, comparte tu posición y vuelve a tierra tranquilo.</Text>
+  const { width, height } = useWindowDimensions();
+  const landscape = width > height;
+
+  const brand = (
+    <View style={[styles.hero, landscape && styles.heroLand]}>
+      <Text style={styles.title}>Kayak Seguro</Text>
+      <Text style={styles.subtitle}>Marca tu zarpe, comparte tu posición y vuelve a tierra tranquilo.</Text>
+    </View>
+  );
+
+  const form = (
+    <View style={[styles.card, landscape && styles.cardLand]}>
+      {asAdmin ? (
+        <View style={styles.adminBox}>
+          <Text style={styles.adminTitle}>🛡️ Ingreso de administrador</Text>
+          <Text style={styles.adminText}>Usa la cuenta de administrador. Verás los zarpes activos y los usuarios conectados en tiempo real.</Text>
         </View>
+      ) : null}
+      <View style={[styles.tabs, asAdmin && { display: 'none' }]}>
+        {['login', 'register'].map((m) => (
+          <Pressable
+            key={m}
+            onPress={() => setMode(m)}
+            style={[styles.tab, mode === m && styles.tabOn]}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: mode === m }}
+          >
+            <Text style={[styles.tabText, mode === m && styles.tabTextOn]}>{m === 'login' ? 'Ingresar' : 'Crear cuenta'}</Text>
+          </Pressable>
+        ))}
+      </View>
 
-        {asAdmin ? (
-          <View style={styles.adminBox}>
-            <Text style={styles.adminTitle}>🛡️ Ingreso de administrador</Text>
-            <Text style={styles.adminText}>Usa la cuenta de administrador. Verás los zarpes activos y los usuarios conectados en tiempo real.</Text>
-          </View>
-        ) : null}
-        <View style={[styles.tabs, asAdmin && { display: 'none' }]}>
-          {['login', 'register'].map((m) => (
-            <Pressable key={m} onPress={() => setMode(m)} style={[styles.tab, mode === m && styles.tabOn]} accessibilityRole="button">
-              <Text style={[styles.tabText, mode === m && styles.tabTextOn]}>{m === 'login' ? 'Ingresar' : 'Crear cuenta'}</Text>
-            </Pressable>
-          ))}
-        </View>
+      {mode === 'register' ? <LoginField label="Nombre" value={name} onChangeText={setName} placeholder="Ej: Juan Pérez" autoCapitalize="words" /> : null}
+      <LoginField label="Correo" value={email} onChangeText={setEmail} placeholder="tu@correo.cl" autoCapitalize="none" autoCorrect={false} keyboardType="email-address" />
+      <LoginField label="Contraseña" value={password} onChangeText={setPassword} placeholder="••••••" secureTextEntry autoCapitalize="none" />
 
-        {mode === 'register' ? <Field label="Nombre" value={name} onChangeText={setName} placeholder="Ej: Juan Pérez" autoCapitalize="words" /> : null}
-        <Field label="Correo" value={email} onChangeText={setEmail} placeholder="tu@correo.cl" autoCapitalize="none" autoCorrect={false} keyboardType="email-address" />
-        <Field label="Contraseña" value={password} onChangeText={setPassword} placeholder="••••••" secureTextEntry autoCapitalize="none" />
-
-        <BigButton title={asAdmin ? 'Ingresar como administrador' : mode === 'login' ? 'Ingresar' : 'Crear cuenta'} onPress={submit} loading={busy} />
-        {!asAdmin ? (
-          <>
+      <BigButton title={asAdmin ? 'Ingresar como administrador' : mode === 'login' ? 'Ingresar' : 'Crear cuenta'} onPress={submit} loading={busy} style={styles.mainBtn} />
+      {!asAdmin ? (
+        <>
+          <View style={styles.orRow}>
+            <View style={styles.orLine} />
             <Text style={styles.or}>o</Text>
-            {googleConfigured ? <GoogleButtonActive onToken={onGoogleToken} disabled={busy} /> : <GoogleButtonPlaceholder />}
-          </>
-        ) : null}
+            <View style={styles.orLine} />
+          </View>
+          {googleConfigured ? <GoogleButtonActive onToken={onGoogleToken} disabled={busy} /> : <GoogleButtonPlaceholder />}
+        </>
+      ) : null}
 
+      <View style={styles.links}>
         <Pressable
           onPress={() => {
             setAsAdmin((v) => !v);
             setMode('login');
           }}
-          style={styles.serverLink}
+          style={styles.link}
           accessibilityRole="button"
         >
-          <Text style={styles.serverText}>{asAdmin ? '‹ Volver al ingreso de pescadores' : '🛡️ Ingresar como administrador'}</Text>
+          <Text style={styles.linkText}>{asAdmin ? '‹ Volver al ingreso de pescadores' : '🛡️ Ingresar como administrador'}</Text>
         </Pressable>
+        <Pressable onPress={onOpenSettings} style={styles.link} accessibilityRole="button">
+          <Text style={styles.linkText}>⚙ Configuración</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
 
-        <Pressable onPress={onOpenSettings} style={styles.serverLink} accessibilityRole="button">
-          <Text style={styles.serverText}>⚙ Configuración</Text>
-        </Pressable>
-      </ScrollView>
-    </KeyboardAvoidingView>
+  return (
+    <ImageBackground source={landscape ? BG_LANDSCAPE : BG_PORTRAIT} resizeMode="cover" style={styles.root}>
+      <Veil landscape={landscape} />
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        {landscape ? (
+          <View style={styles.landRow}>
+            <View style={styles.landLeft}>{brand}</View>
+            <ScrollView style={styles.landRight} contentContainerStyle={styles.landBody} keyboardShouldPersistTaps="handled">
+              {form}
+            </ScrollView>
+          </View>
+        ) : (
+          <ScrollView contentContainerStyle={[styles.body, { minHeight: height - 24 }]} keyboardShouldPersistTaps="handled">
+            {brand}
+            <View style={styles.spacer} />
+            {form}
+          </ScrollView>
+        )}
+      </KeyboardAvoidingView>
+    </ImageBackground>
   );
 }
 
+const CARD_BG = 'rgba(7, 12, 34, 0.78)';
+const LINK = '#FFD9A8'; // durazno claro: 11:1 sobre la tarjeta oscura
+
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
-  body: { padding: sizes.pad, paddingTop: 24, paddingBottom: 40 },
-  hero: { backgroundColor: colors.navy, borderRadius: 14, padding: 16, marginBottom: 16, alignItems: 'center' },
-  logo: { fontSize: 38 },
-  title: { fontSize: 26, fontWeight: '700', color: colors.white, marginTop: 4 },
-  subtitle: { fontSize: sizes.font, color: '#D8E4F0', textAlign: 'center', marginTop: 6, lineHeight: 21 },
-  tabs: { flexDirection: 'row', backgroundColor: '#DCE5EF', borderRadius: sizes.radius, padding: 4, marginBottom: 6 },
-  tab: { flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
-  tabOn: { backgroundColor: colors.navy },
-  tabText: { fontSize: sizes.font, fontWeight: '600', color: colors.navy },
-  tabTextOn: { color: colors.white },
-  or: { textAlign: 'center', fontSize: sizes.font, color: colors.textSoft, marginVertical: 4 },
-  adminBox: { backgroundColor: colors.white, borderRadius: sizes.radius, borderWidth: 2, borderColor: colors.navy, padding: 14, marginBottom: 8 },
-  adminTitle: { fontSize: 16, fontWeight: '700', color: colors.navy },
-  adminText: { fontSize: 14, color: colors.textSoft, marginTop: 4, lineHeight: 18 },
-  serverLink: { minHeight: 52, justifyContent: 'center', alignItems: 'center', marginTop: 18 },
-  serverText: { fontSize: sizes.fontSmall, color: colors.sea, fontWeight: '700', textDecorationLine: 'underline' },
+  root: { flex: 1, backgroundColor: '#0E0A24' },
+  flex: { flex: 1 },
+  body: { padding: sizes.pad, paddingTop: 28, paddingBottom: 28 },
+  spacer: { flexGrow: 1, minHeight: 150 },
+  hero: { alignItems: 'center', paddingHorizontal: 8 },
+  heroLand: { alignItems: 'flex-start', paddingHorizontal: 0 },
+  title: {
+    fontSize: 34,
+    fontWeight: '800',
+    color: colors.white,
+    letterSpacing: 0.3,
+    textShadowColor: 'rgba(0,0,0,0.55)',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 8,
+  },
+  subtitle: {
+    fontSize: sizes.font,
+    color: '#F3E6F0',
+    textAlign: 'center',
+    marginTop: 6,
+    lineHeight: 22,
+    maxWidth: 320,
+    textShadowColor: 'rgba(0,0,0,0.6)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 6,
+  },
+  card: {
+    backgroundColor: CARD_BG,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    padding: 16,
+    paddingTop: 14,
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
+  },
+  cardLand: { maxWidth: 440 },
+  landRow: { flex: 1, flexDirection: 'row' },
+  landLeft: { flex: 1, padding: 24, paddingTop: 28 },
+  landRight: { flex: 1.15 },
+  landBody: { padding: 16, paddingBottom: 28 },
+  tabs: { flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.12)', borderRadius: sizes.radius, padding: 4, marginBottom: 6 },
+  tab: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
+  tabOn: { backgroundColor: colors.orange },
+  tabText: { fontSize: sizes.font, fontWeight: '600', color: colors.white },
+  tabTextOn: { color: colors.navy, fontWeight: '700' },
+  field: { marginVertical: 6 },
+  label: { fontSize: 15, fontWeight: '600', color: colors.white, marginBottom: 5 },
+  input: {
+    minHeight: sizes.touch,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    borderRadius: sizes.radius,
+    paddingHorizontal: 14,
+    fontSize: 16,
+    color: colors.text,
+    backgroundColor: colors.white,
+  },
+  mainBtn: { marginTop: 10 },
+  orRow: { flexDirection: 'row', alignItems: 'center', marginVertical: 2 },
+  orLine: { flex: 1, height: 1, backgroundColor: 'rgba(255,255,255,0.25)' },
+  or: { textAlign: 'center', fontSize: sizes.font, color: '#E6E9F2', marginHorizontal: 10 },
+  adminBox: { backgroundColor: 'rgba(255,138,0,0.14)', borderRadius: sizes.radius, borderWidth: 2, borderColor: colors.orange, padding: 14, marginBottom: 8 },
+  adminTitle: { fontSize: 16, fontWeight: '700', color: colors.white },
+  adminText: { fontSize: 14, color: '#E6E9F2', marginTop: 4, lineHeight: 19 },
+  links: { marginTop: 8 },
+  link: { minHeight: 48, justifyContent: 'center', alignItems: 'center' },
+  linkText: { fontSize: sizes.fontSmall, color: LINK, fontWeight: '700', textDecorationLine: 'underline' },
 });

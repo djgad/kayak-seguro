@@ -1,5 +1,6 @@
 # Compila el APK de Kayak Seguro en GitHub (gratis en repos privados dentro de los minutos mensuales).
 # Se ejecuta a mano desde la pestaña Actions ("Run workflow") o con cada push a main.
+# Variante KS_DIST=github (ver app/app.config.js). El paquete para Google Play (.aab) sale de android-play.yml.
 name: APK Android
 
 on:
@@ -37,6 +38,8 @@ jobs:
         env:
           CI: 1
           EXPO_OFFLINE: 1
+          # Variante para instalar desde GitHub (con SMS automático). La de Google Play es android-play.yml.
+          KS_DIST: github
       - name: Compilar APK
         working-directory: app/android
         run: ./gradlew assembleRelease --no-daemon

@@ -32,6 +32,8 @@ const K = {
   adminSession: 'ks.adminSession', // '0' = no enviar SMS automático (por defecto sí)
   smsLog: 'ks.smsSentLog', // { 'tripId|motivo': { at, emergencyAt, ok, sentTo, tries } } — no repetir SMS
   contactsCache: 'ks.contactsCache', // [{ name, phone, email? }] — última lista de contactos de emergencia
+  // v0.8
+  themePref: 'ks.themePref', // modo nocturno: 'auto' | 'light' | 'dark' (es del teléfono: se conserva al cerrar sesión)
 };
 
 // v4: con un punto cada 5 s, 10 000 puntos son ~14 h sin señal.
@@ -237,6 +239,16 @@ export async function getAdminSession() {
 export async function setAdminSession(on) {
   if (on) await AsyncStorage.setItem(K.adminSession, '1');
   else await AsyncStorage.removeItem(K.adminSession);
+}
+
+// ---- v0.8: modo nocturno (Automático / Claro / Oscuro) ----
+export async function getThemePref() {
+  const v = await AsyncStorage.getItem(K.themePref);
+  return v === 'light' || v === 'dark' ? v : 'auto';
+}
+export async function setThemePref(v) {
+  if (v === 'light' || v === 'dark') await AsyncStorage.setItem(K.themePref, v);
+  else await AsyncStorage.removeItem(K.themePref);
 }
 
 export async function clearSession() {

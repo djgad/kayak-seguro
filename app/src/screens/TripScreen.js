@@ -1,6 +1,6 @@
 // Pantalla "en el mar": mapa en vivo, cuenta regresiva a la hora estimada de arribo, posición UTM y acciones.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Dimensions, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, Text, View, useWindowDimensions } from 'react-native';
 import { useKeepAwake } from 'expo-keep-awake';
 import KayakMap from '../components/MapView';
 import { Badge, BigButton, ButtonRow, Card } from '../components/ui';
@@ -85,6 +85,8 @@ export default function TripScreen({
   onSpotTap,
 }) {
   useKeepAwake();
+  const win = useWindowDimensions();
+  const landscape = win.width > win.height;
   const mapRef = useRef(null);
   const [follow, setFollow] = useState(true);
   const [showWa, setShowWa] = useState(false);
@@ -210,7 +212,9 @@ export default function TripScreen({
   };
 
   // v0.6: con una emergencia en pantalla el mapa se achica para que los botones de emergencia se vean sin hacer scroll
-  const mapHeight = Math.round(Dimensions.get('window').height * (emergency ? 0.24 : 0.36));
+  // v0.8: en horizontal el mapa va a la izquierda (~60 % del ancho) y los controles a la derecha
+  const mapHeight = Math.round(win.height * (emergency ? 0.24 : 0.36));
+  const mapStyle = landscape ? { width: Math.round(win.width * 0.6) } : { height: mapHeight };
 
   return (
     <View style={styles.root}>
@@ -247,218 +251,222 @@ export default function TripScreen({
         </View>
       ) : null}
 
-      <View style={{ height: mapHeight }} {...tMap}>
-        <KayakMap
-          ref={mapRef}
-          me={me}
-          track={track}
-          kayakers={kayakers}
-          follow={follow}
-          baseUrl={supabaseUrl}
-          catches={catchMap.markers}
-          catchLegend={catchMap.legend}
-          offlineRanges={offlineRanges}
-          onUserMoved={() => setFollow(false)}
-          spots={spots}
-          onSpotTap={onSpotTap}
-          onLongPress={onLongPress}
-        />
-        <View style={styles.mapButtons} pointerEvents="box-none">
-          <Pressable onPress={center} style={styles.mapBtn} accessibilityRole="button" accessibilityLabel="Centrar en mi posición">
-            <Text style={styles.mapBtnText}>◎ Centrar</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setFollow((f) => !f)}
-            style={[styles.mapBtn, follow && styles.mapBtnOn]}
-            accessibilityRole="switch"
-            accessibilityState={{ checked: follow }}
-          >
-            <Text style={[styles.mapBtnText, follow && styles.mapBtnTextOn]}>Seguir: {follow ? 'sí' : 'no'}</Text>
-          </Pressable>
-        </View>
-      </View>
-
-      <ScrollView ref={scrollRef} contentContainerStyle={styles.body}>
-        {emergency ? (
-          <Card style={styles.emergencyCard}>
-            <Text style={styles.emergencyTitle}>{trip.emergencyReason === 'sos' || trip.emergencyReason === 'vuelco' ? 'SOS enviado' : 'Emergencia activada'}</Text>
-            <Text style={styles.emergencyText}>{emergencyReasonText(trip.emergencyReason)} Tus contactos y los kayakistas cercanos fueron avisados.</Text>
-            {alarmPlaying ? <BigButton big variant="danger" title="🔇 Detener alarma" onPress={onStopAlarm} /> : null}
-            <BigButton big variant="success" title="Estoy a salvo (falsa alarma)" subtitle="Elegir nueva hora de arribo" onPress={onSafe} loading={busy} />
-            <BigButton variant="outline" title="Llamar a la Armada (137)" onPress={onCall137} />
-            {waPanel || null}
-            <BigButton variant="outline" title="Ver aviso a pantalla completa" onPress={onShowEmergency} />
-          </Card>
-        ) : null}
-
-        <View {...tHome} onLayout={layoutY('home')}>
-          <BigButton
-            big
-            variant="success"
-            title="🧭 Volver a casa (cámara)"
-            subtitle={returning || emergency ? 'Flecha y línea verde hacia tu punto de zarpe' : 'Se activa cuando marcas que vas de regreso'}
-            onPress={onReturnHome}
+      <View style={landscape ? styles.mainRow : styles.main}>
+        <View style={mapStyle} {...tMap}>
+          <KayakMap
+            ref={mapRef}
+            me={me}
+            track={track}
+            kayakers={kayakers}
+            follow={follow}
+            baseUrl={supabaseUrl}
+            catches={catchMap.markers}
+            catchLegend={catchMap.legend}
+            offlineRanges={offlineRanges}
+            onUserMoved={() => setFollow(false)}
+            spots={spots}
+            onSpotTap={onSpotTap}
+            onLongPress={onLongPress}
           />
-        </View>
-
-        <View {...tCount} onLayout={layoutY('countdown')} style={[styles.countdown, { backgroundColor: tone.bg }]}>
-          {toneKey === 'normal' ? <Gradient colors={gradients.hero} radius={sizes.radius} /> : null}
-          <Text style={[styles.cdLabel, { color: tone.fg }]}>{toneLabel}</Text>
-          <Text style={[styles.cdValue, { color: tone.fg }]}>{cd.text}</Text>
-          {target.kind === 'return' ? (
-            <Text style={[styles.cdSub, { color: tone.fg }]}>Marca "Llegué a tierra" antes de las {formatClockDay(target.at, now)}</Text>
-          ) : (
-            <Text style={[styles.cdSub, { color: tone.fg }]}>Hora estimada de arribo: {formatClockDay(trip.eta, now)}</Text>
-          )}
-        </View>
-
-        <Card>
-          <Text style={styles.label}>Mi posición (UTM)</Text>
-          <Text style={styles.utm}>{utm || 'Esperando GPS…'}</Text>
-          {lastPos ? <Text style={styles.small}>Lat/Lon {formatLatLon(lastPos.lat, lastPos.lon)}</Text> : null}
-          <Text style={styles.small}>
-            Precisión GPS: {myPos && typeof myPos.accuracy === 'number' ? `± ${Math.round(myPos.accuracy)} m` : '—'} · Puntos de la ruta: {track.length}
-          </Text>
-          {trackingNote ? <Text style={styles.note}>{trackingNote}</Text> : null}
-        </Card>
-
-        <View {...tConfirm} onLayout={layoutY('confirm')}>
-        {!emergency && !returning ? (
-          <BigButton big variant="success" title="Estoy bien, voy de regreso" onPress={onConfirm} loading={busy} />
-        ) : null}
-        {!emergency && onExtend ? (
-          <>
-            <Text style={styles.quickLabel}>Necesito más tiempo: llego en…</Text>
-            <ButtonRow>
-              <BigButton variant="secondary" title="30 min" onPress={() => onExtend(30)} disabled={busy} />
-              <BigButton variant="secondary" title="1 hora" onPress={() => onExtend(60)} disabled={busy} />
-              <BigButton variant="secondary" title="2 horas" onPress={() => onExtend(120)} disabled={busy} />
-            </ButtonRow>
-          </>
-        ) : null}
-        {!emergency ? (
-          <BigButton
-            variant="outline"
-            title="Otra hora…"
-            subtitle={returning ? 'Elegir nueva hora de llegada' : 'Confirmar y elegir nueva hora de arribo'}
-            onPress={onConfirmNewEta}
-            disabled={busy}
-          />
-        ) : null}
-        <BigButton big variant="primary" title="Llegué a tierra" onPress={onArrive} disabled={busy} />
-        </View>
-
-        <View {...tCatch} onLayout={layoutY('catch')}>
-          <BigButton big variant="secondary" title="🐟 Registrar captura" subtitle="Bitácora privada · suma puntos y medallas" onPress={onAddCatch} />
-        </View>
-        {catches && catches.length ? (
-          <Card>
-            <Text style={styles.label}>Capturas de este zarpe ({catches.length}) · privado</Text>
-            {catches.map((c) => (
-              <Text key={c.id} style={styles.catchLine}>
-                • {formatClock(c.t)} {c.species} {c.sizeCm} cm
-                {typeof c.weightKg === 'number' ? ` · ${String(c.weightKg).replace('.', ',')} kg` : ''}
-                {c.released ? ' · devuelto' : ''}
-                {c.pending ? ' · pendiente de envío' : ''}
-              </Text>
-            ))}
-            <Text style={styles.small}>Sólo tú las ves en tu mapa. No van en el informe de emergencia.</Text>
-          </Card>
-        ) : null}
-
-        <BigButton variant="whatsapp" title="Avisar por WhatsApp" subtitle="Respaldo manual con tu posición" onPress={onWhatsApp} />
-        {showWa ? (
-          <Card>
-            <Text style={styles.label}>¿A quién avisar?</Text>
-            {contacts.map((c, i) => (
-              <BigButton key={`${c.phone}-${i}`} variant="outline" title={c.name} subtitle={formatPhone(c.phone)} onPress={() => openWhatsApp(c)} />
-            ))}
-          </Card>
-        ) : null}
-        <BigButton variant="outline" title="Compartir posición" onPress={sharePosition} />
-
-        <View {...tShare} onLayout={layoutY('share')}>
-          <BigButton
-            variant="secondary"
-            title="📡 Compartir seguimiento"
-            subtitle="Link para que tu familia vea tu posición y ruta"
-            onPress={() => setShowTrack((v) => !v)}
-          />
-        </View>
-        {showTrack ? (
-          <Card>
-            <Text style={styles.label}>Link de seguimiento</Text>
-            <Text style={styles.trackMsg}>{trackingText || 'Aún no hay link para este zarpe (se crea al marcar el zarpe con señal).'}</Text>
-            <Text style={styles.small}>
-              Es una página de texto con tu última posición, la hora estimada de arribo y un link a OpenStreetMap; se actualiza al recargarla. Tú eliges a quién
-              enviarlo y presionas Enviar.
-            </Text>
-            <BigButton title="Compartir…" subtitle="WhatsApp u otra app" variant="outline" onPress={shareTracking} />
-            {(contacts || []).map((c, i) => (
-              <BigButton key={`${c.phone}-${i}`} variant="whatsapp" title={`WhatsApp a ${c.name}`} subtitle={formatPhone(c.phone)} onPress={() => trackingWhatsApp(c)} />
-            ))}
-          </Card>
-        ) : null}
-
-        <View style={styles.row}>
-          <BigButton variant="outline" title="Ver pronóstico" onPress={refreshWeather} loading={weatherLoading} style={styles.half} />
-          <BigButton variant="outline" title="Mapas sin conexión" onPress={onOfflineMaps} style={styles.half} />
-        </View>
-        {showWeather || weatherLoading ? (
-          <WeatherCard
-            weather={weather}
-            loading={weatherLoading}
-            error={weatherError}
-            title={weatherFresh ? 'Pronóstico actualizado' : 'Pronóstico al zarpar'}
-          />
-        ) : null}
-
-        <Card>
-          <View style={styles.switchRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.switchTitle}>Detección de vuelco</Text>
-              <Text style={styles.small}>Golpe fuerte o teléfono dado vuelta → "¿Estás bien?" por 60 s; sin respuesta se envía SOS.</Text>
-            </View>
-            <Switch
-              value={!!(capsize && capsize.enabled)}
-              onValueChange={(v) => onCapsizeChange && onCapsizeChange({ enabled: v })}
-              trackColor={{ true: colors.green, false: colors.border }}
-              thumbColor={colors.white}
-              style={styles.switch}
-            />
+          <View style={styles.mapButtons} pointerEvents="box-none">
+            <Pressable onPress={center} style={styles.mapBtn} accessibilityRole="button" accessibilityLabel="Centrar en mi posición">
+              <Text style={styles.mapBtnText}>◎ Centrar</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setFollow((f) => !f)}
+              style={[styles.mapBtn, follow && styles.mapBtnOn]}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: follow }}
+            >
+              <Text style={[styles.mapBtnText, follow && styles.mapBtnTextOn]}>Seguir: {follow ? 'sí' : 'no'}</Text>
+            </Pressable>
           </View>
-          {capsize && capsize.enabled ? (
-            <View style={styles.sensRow}>
-              <Text style={styles.small}>Sensibilidad: </Text>
-              {['baja', 'media', 'alta'].map((k) => (
-                <Pressable
-                  key={k}
-                  onPress={() => onCapsizeChange && onCapsizeChange({ sensitivity: k })}
-                  style={[styles.sens, capsize.sensitivity === k && styles.sensOn]}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: capsize.sensitivity === k }}
-                >
-                  <Text style={[styles.sensText, capsize.sensitivity === k && styles.sensTextOn]}>{SENSITIVITY_LABELS[k]}</Text>
-                </Pressable>
-              ))}
+        </View>
+
+        <View style={[styles.side, landscape && styles.sideLandscape]}>
+          <ScrollView ref={scrollRef} style={styles.scroll} contentContainerStyle={styles.body}>
+            {emergency ? (
+              <Card style={styles.emergencyCard}>
+                <Text style={styles.emergencyTitle}>{trip.emergencyReason === 'sos' || trip.emergencyReason === 'vuelco' ? 'SOS enviado' : 'Emergencia activada'}</Text>
+                <Text style={styles.emergencyText}>{emergencyReasonText(trip.emergencyReason)} Tus contactos y los kayakistas cercanos fueron avisados.</Text>
+                {alarmPlaying ? <BigButton big variant="danger" title="🔇 Detener alarma" onPress={onStopAlarm} /> : null}
+                <BigButton big variant="success" title="Estoy a salvo (falsa alarma)" subtitle="Elegir nueva hora de arribo" onPress={onSafe} loading={busy} />
+                <BigButton variant="outline" title="Llamar a la Armada (137)" onPress={onCall137} />
+                {waPanel || null}
+                <BigButton variant="outline" title="Ver aviso a pantalla completa" onPress={onShowEmergency} />
+              </Card>
+            ) : null}
+
+            <View {...tHome} onLayout={layoutY('home')}>
+              <BigButton
+                big
+                variant="success"
+                title="🧭 Volver a casa (cámara)"
+                subtitle={returning || emergency ? 'Flecha y línea verde hacia tu punto de zarpe' : 'Se activa cuando marcas que vas de regreso'}
+                onPress={onReturnHome}
+              />
             </View>
-          ) : null}
-          <Text style={styles.note}>
-            {capsize && capsize.unavailable
-              ? 'Este teléfono no tiene acelerómetro disponible.'
-              : 'Sólo funciona con la app abierta en pantalla (en Expo Go no funciona en segundo plano).'}
-          </Text>
-        </Card>
 
-        {kayakers.length ? (
-          <Text style={styles.small}>Kayakistas cerca: {kayakers.length}</Text>
-        ) : (
-          <Text style={styles.small}>No hay otros kayakistas con zarpe activo cerca.</Text>
-        )}
-      </ScrollView>
+            <View {...tCount} onLayout={layoutY('countdown')} style={[styles.countdown, { backgroundColor: tone.bg }]}>
+              {toneKey === 'normal' ? <Gradient colors={gradients.hero} radius={sizes.radius} /> : null}
+              <Text style={[styles.cdLabel, { color: tone.fg }]}>{toneLabel}</Text>
+              <Text style={[styles.cdValue, { color: tone.fg }]}>{cd.text}</Text>
+              {target.kind === 'return' ? (
+                <Text style={[styles.cdSub, { color: tone.fg }]}>Marca "Llegué a tierra" antes de las {formatClockDay(target.at, now)}</Text>
+              ) : (
+                <Text style={[styles.cdSub, { color: tone.fg }]}>Hora estimada de arribo: {formatClockDay(trip.eta, now)}</Text>
+              )}
+            </View>
 
-      <View style={styles.sosBar} {...tSos}>
-        <SosButton onActivate={onSos} pendingText={sosPending ? 'SOS en cola: reintentando…' : emergency ? 'Emergencia activa' : null} />
+            <Card>
+              <Text style={styles.label}>Mi posición (UTM)</Text>
+              <Text style={styles.utm}>{utm || 'Esperando GPS…'}</Text>
+              {lastPos ? <Text style={styles.small}>Lat/Lon {formatLatLon(lastPos.lat, lastPos.lon)}</Text> : null}
+              <Text style={styles.small}>
+                Precisión GPS: {myPos && typeof myPos.accuracy === 'number' ? `± ${Math.round(myPos.accuracy)} m` : '—'} · Puntos de la ruta: {track.length}
+              </Text>
+              {trackingNote ? <Text style={styles.note}>{trackingNote}</Text> : null}
+            </Card>
+
+            <View {...tConfirm} onLayout={layoutY('confirm')}>
+            {!emergency && !returning ? (
+              <BigButton big variant="success" title="Estoy bien, voy de regreso" onPress={onConfirm} loading={busy} />
+            ) : null}
+            {!emergency && onExtend ? (
+              <>
+                <Text style={styles.quickLabel}>Necesito más tiempo: llego en…</Text>
+                <ButtonRow>
+                  <BigButton variant="secondary" title="30 min" onPress={() => onExtend(30)} disabled={busy} />
+                  <BigButton variant="secondary" title="1 hora" onPress={() => onExtend(60)} disabled={busy} />
+                  <BigButton variant="secondary" title="2 horas" onPress={() => onExtend(120)} disabled={busy} />
+                </ButtonRow>
+              </>
+            ) : null}
+            {!emergency ? (
+              <BigButton
+                variant="outline"
+                title="Otra hora…"
+                subtitle={returning ? 'Elegir nueva hora de llegada' : 'Confirmar y elegir nueva hora de arribo'}
+                onPress={onConfirmNewEta}
+                disabled={busy}
+              />
+            ) : null}
+            <BigButton big variant="primary" title="Llegué a tierra" onPress={onArrive} disabled={busy} />
+            </View>
+
+            <View {...tCatch} onLayout={layoutY('catch')}>
+              <BigButton big variant="secondary" title="🐟 Registrar captura" subtitle="Bitácora privada · suma puntos y medallas" onPress={onAddCatch} />
+            </View>
+            {catches && catches.length ? (
+              <Card>
+                <Text style={styles.label}>Capturas de este zarpe ({catches.length}) · privado</Text>
+                {catches.map((c) => (
+                  <Text key={c.id} style={styles.catchLine}>
+                    • {formatClock(c.t)} {c.species} {c.sizeCm} cm
+                    {typeof c.weightKg === 'number' ? ` · ${String(c.weightKg).replace('.', ',')} kg` : ''}
+                    {c.released ? ' · devuelto' : ''}
+                    {c.pending ? ' · pendiente de envío' : ''}
+                  </Text>
+                ))}
+                <Text style={styles.small}>Sólo tú las ves en tu mapa. No van en el informe de emergencia.</Text>
+              </Card>
+            ) : null}
+
+            <BigButton variant="whatsapp" title="Avisar por WhatsApp" subtitle="Respaldo manual con tu posición" onPress={onWhatsApp} />
+            {showWa ? (
+              <Card>
+                <Text style={styles.label}>¿A quién avisar?</Text>
+                {contacts.map((c, i) => (
+                  <BigButton key={`${c.phone}-${i}`} variant="outline" title={c.name} subtitle={formatPhone(c.phone)} onPress={() => openWhatsApp(c)} />
+                ))}
+              </Card>
+            ) : null}
+            <BigButton variant="outline" title="Compartir posición" onPress={sharePosition} />
+
+            <View {...tShare} onLayout={layoutY('share')}>
+              <BigButton
+                variant="secondary"
+                title="📡 Compartir seguimiento"
+                subtitle="Link para que tu familia vea tu posición y ruta"
+                onPress={() => setShowTrack((v) => !v)}
+              />
+            </View>
+            {showTrack ? (
+              <Card>
+                <Text style={styles.label}>Link de seguimiento</Text>
+                <Text style={styles.trackMsg}>{trackingText || 'Aún no hay link para este zarpe (se crea al marcar el zarpe con señal).'}</Text>
+                <Text style={styles.small}>
+                  Es una página de texto con tu última posición, la hora estimada de arribo y un link a OpenStreetMap; se actualiza al recargarla. Tú eliges a quién
+                  enviarlo y presionas Enviar.
+                </Text>
+                <BigButton title="Compartir…" subtitle="WhatsApp u otra app" variant="outline" onPress={shareTracking} />
+                {(contacts || []).map((c, i) => (
+                  <BigButton key={`${c.phone}-${i}`} variant="whatsapp" title={`WhatsApp a ${c.name}`} subtitle={formatPhone(c.phone)} onPress={() => trackingWhatsApp(c)} />
+                ))}
+              </Card>
+            ) : null}
+
+            <View style={styles.row}>
+              <BigButton variant="outline" title="Ver pronóstico" onPress={refreshWeather} loading={weatherLoading} style={styles.half} />
+              <BigButton variant="outline" title="Mapas sin conexión" onPress={onOfflineMaps} style={styles.half} />
+            </View>
+            {showWeather || weatherLoading ? (
+              <WeatherCard
+                weather={weather}
+                loading={weatherLoading}
+                error={weatherError}
+                title={weatherFresh ? 'Pronóstico actualizado' : 'Pronóstico al zarpar'}
+              />
+            ) : null}
+
+            <Card>
+              <View style={styles.switchRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.switchTitle}>Detección de vuelco</Text>
+                  <Text style={styles.small}>Golpe fuerte o teléfono dado vuelta → "¿Estás bien?" por 60 s; sin respuesta se envía SOS.</Text>
+                </View>
+                <Switch
+                  value={!!(capsize && capsize.enabled)}
+                  onValueChange={(v) => onCapsizeChange && onCapsizeChange({ enabled: v })}
+                  trackColor={{ true: colors.green, false: colors.border }}
+                  thumbColor={colors.white}
+                  style={styles.switch}
+                />
+              </View>
+              {capsize && capsize.enabled ? (
+                <View style={styles.sensRow}>
+                  <Text style={styles.small}>Sensibilidad: </Text>
+                  {['baja', 'media', 'alta'].map((k) => (
+                    <Pressable
+                      key={k}
+                      onPress={() => onCapsizeChange && onCapsizeChange({ sensitivity: k })}
+                      style={[styles.sens, capsize.sensitivity === k && styles.sensOn]}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: capsize.sensitivity === k }}
+                    >
+                      <Text style={[styles.sensText, capsize.sensitivity === k && styles.sensTextOn]}>{SENSITIVITY_LABELS[k]}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
+              <Text style={styles.note}>
+                {capsize && capsize.unavailable
+                  ? 'Este teléfono no tiene acelerómetro disponible.'
+                  : 'Sólo funciona con la app abierta en pantalla (en Expo Go no funciona en segundo plano).'}
+              </Text>
+            </Card>
+
+            {kayakers.length ? (
+              <Text style={styles.small}>Kayakistas cerca: {kayakers.length}</Text>
+            ) : (
+              <Text style={styles.small}>No hay otros kayakistas con zarpe activo cerca.</Text>
+            )}
+          </ScrollView>
+
+          <View style={styles.sosBar} {...tSos}>
+            <SosButton onActivate={onSos} pendingText={sosPending ? 'SOS en cola: reintentando…' : emergency ? 'Emergencia activa' : null} />
+          </View>
+        </View>
       </View>
     </View>
   );
@@ -466,6 +474,11 @@ export default function TripScreen({
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
+  main: { flex: 1 },
+  mainRow: { flex: 1, flexDirection: 'row' },
+  side: { flex: 1 },
+  sideLandscape: { borderLeftWidth: 1, borderLeftColor: colors.borderSoft },
+  scroll: { flex: 1 },
   top: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -476,7 +489,7 @@ const styles = StyleSheet.create({
   },
   menuBtn: { minHeight: 48, minWidth: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.12)' },
   menuText: { color: colors.white, fontSize: 19, fontWeight: '700' },
-  quickLabel: { fontSize: 15, fontWeight: '600', color: colors.navy, marginTop: 4, marginBottom: 6 },
+  quickLabel: { fontSize: 15, fontWeight: '600', color: colors.text, marginTop: 4, marginBottom: 6 },
   backBtn: { minHeight: 48, justifyContent: 'center', paddingRight: 6 },
   backText: { color: colors.orange, fontSize: 17, fontWeight: '700' },
   mapButtons: { position: 'absolute', right: 10, top: 10, alignItems: 'flex-end' },
@@ -485,7 +498,7 @@ const styles = StyleSheet.create({
     minWidth: 120,
     paddingHorizontal: 14,
     borderRadius: 12,
-    backgroundColor: colors.white,
+    backgroundColor: colors.card,
     borderWidth: 2,
     borderColor: colors.navy,
     alignItems: 'center',
@@ -502,9 +515,9 @@ const styles = StyleSheet.create({
   cdValue: { fontSize: 52, fontWeight: '600', fontVariant: ['tabular-nums'], letterSpacing: 1 },
   cdSub: { fontSize: sizes.font, fontWeight: '700' },
   label: { fontSize: 13, fontWeight: '600', color: colors.textSoft, textTransform: 'uppercase', marginBottom: 4 },
-  utm: { fontSize: 17, fontWeight: '700', color: colors.navy },
+  utm: { fontSize: 17, fontWeight: '700', color: colors.text },
   small: { fontSize: sizes.fontSmall, color: colors.textSoft, marginTop: 4 },
-  note: { fontSize: sizes.fontSmall, color: '#8A5A00', fontWeight: '600', marginTop: 8 },
+  note: { fontSize: sizes.fontSmall, color: colors.amberText, fontWeight: '600', marginTop: 8 },
   emergencyCard: { backgroundColor: colors.redSoft, borderColor: colors.red, borderWidth: 3 },
   emergencyTitle: { fontSize: 20, fontWeight: '700', color: colors.red },
   emergencyText: { fontSize: sizes.font, fontWeight: '700', color: colors.redDark, marginVertical: 6, lineHeight: 21 },
@@ -513,7 +526,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', justifyContent: 'space-between' },
   half: { flex: 1, marginHorizontal: 3 },
   switchRow: { flexDirection: 'row', alignItems: 'center' },
-  switchTitle: { fontSize: 17, fontWeight: '700', color: colors.navy },
+  switchTitle: { fontSize: 17, fontWeight: '700', color: colors.text },
   switch: { transform: [{ scaleX: 1.15 }, { scaleY: 1.15 }], marginLeft: 12 },
   sensRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginTop: 8 },
   sens: {

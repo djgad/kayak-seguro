@@ -105,16 +105,16 @@ export function TideRow({ label, icon, ext, color }) {
 export { daysText };
 
 const styles = StyleSheet.create({
-  card: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.white, borderRadius: 14, padding: 12, minHeight: 68, marginVertical: 6, borderWidth: 1, borderColor: colors.borderSoft, ...shadow, elevation: 2 },
+  card: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, borderRadius: 14, padding: 12, minHeight: 68, marginVertical: 6, borderWidth: 1, borderColor: colors.borderSoft, ...shadow, elevation: 2 },
   body: { flex: 1, marginLeft: 12 },
-  title: { fontSize: 16, fontWeight: '700', color: colors.navy },
+  title: { fontSize: 16, fontWeight: '700', color: colors.text },
   moon: { fontSize: 15, fontWeight: '600', color: colors.textSoft, marginTop: 1 },
   tideRow: { marginTop: 2 },
   tide: { fontSize: 15, fontWeight: '600', color: colors.sea },
-  small: { fontSize: 14, fontWeight: '700', color: colors.textSoft, marginTop: 2 },
-  chev: { fontSize: 24, color: colors.navy, fontWeight: '700', marginLeft: 6 },
+  small: { fontSize: 14, fontWeight: '500', color: colors.textSoft, marginTop: 2 },
+  chev: { fontSize: 24, color: colors.text, fontWeight: '700', marginLeft: 6 },
   extRow: { flexDirection: 'row', alignItems: 'center', marginVertical: 4 },
   extIcon: { fontSize: 20, fontWeight: '700', width: 36 },
   extLabel: { fontSize: 13, fontWeight: '700', color: colors.textSoft, textTransform: 'uppercase' },
-  extValue: { fontSize: 17, fontWeight: '700', color: colors.navy },
+  extValue: { fontSize: 17, fontWeight: '700', color: colors.text },
 });

@@ -1,0 +1,34 @@
+# Formulario "Seguridad de los datos" (Data safety) — Kayak Seguro (variante Play)
+
+Play Console → Contenido de la app → Seguridad de los datos. Respuestas basadas en el código actual (v0.8, variante `KS_DIST=play`). Si se agregan analíticas, publicidad, crash reporting o login con Google, hay que actualizar esto.
+
+## Preguntas generales
+| Pregunta | Respuesta |
+|---|---|
+| ¿Tu app recopila o comparte alguno de los tipos de datos requeridos? | **Sí** |
+| ¿Todos los datos se encriptan en tránsito? | **Sí** (sólo HTTPS; `usesCleartextTraffic=false`) |
+| ¿Los usuarios pueden solicitar que se borren sus datos? | **Sí** — en la app (Configuración → Eliminar mi cuenta) y en la web: `https://djgad.github.io/kayak-seguro/delete-account.html` |
+| ¿Revisión de seguridad independiente (MASA)? | No (opcional) |
+
+## Tipos de datos
+
+> "Compartido" = enviado a un tercero. Los proveedores que procesan por nuestra cuenta (Supabase, Open-Meteo) **no** cuentan como compartir. Enviar la ubicación a los contactos de emergencia y a kayakistas cercanos es una acción que el usuario configura y espera; Google la permite como excepción, pero **recomendamos declararla como compartida** para evitar rechazos.
+
+| Categoría → tipo | Recopilado | Compartido | ¿Opcional? | Finalidad | Notas |
+|---|---|---|---|---|---|
+| Ubicación → **Ubicación precisa** | Sí | **Sí** (contactos de emergencia; kayakistas cercanos con zarpe abierto) | No (necesaria para zarpar) | Funcionalidad de la app | Incluye ubicación durante el zarpe con pantalla apagada (servicio en primer plano). |
+| Ubicación → **Ubicación aproximada** | Sí | Sí (igual que arriba) | No | Funcionalidad de la app | Android la concede junto con la precisa. |
+| Información personal → **Nombre** | Sí | Sí (aparece en avisos a contactos, en el mapa de cercanos y en el chat) | No | Funcionalidad de la app, Gestión de la cuenta | |
+| Información personal → **Dirección de correo electrónico** | Sí | No | No | Gestión de la cuenta | Correo de la cuenta y, opcional, de contactos de emergencia. |
+| Información personal → **Número de teléfono** | Sí | No | No (al menos un contacto) | Funcionalidad de la app | Son los teléfonos de los **contactos de emergencia** que ingresa el usuario. |
+| Mensajes → **Otros mensajes en la app** | Sí | No (los ven otros usuarios dentro de la app) | Sí | Funcionalidad de la app | Chat con kayakistas cercanos. |
+| Audio → **Grabaciones de voz o sonido** | Sí | No | Sí | Funcionalidad de la app | Clips del walkie-talkie (máx. 2 MB). |
+| Actividad en la app → **Otro contenido generado por el usuario** | Sí | No | Sí | Funcionalidad de la app | Bitácora de capturas, puntos de pesca, reportes del chat. El mapa de pique muestra sólo agregados anónimos (≥ 2 capturas por celda de ~500 m). |
+| Actividad en la app → **Otras acciones** | Sí | No | No | Funcionalidad de la app | Zarpes (hora de salida, ETA, estado), "en línea" (último latido). |
+
+**No se recopila:** fotos o videos (la cámara es sólo vista previa en el teléfono), contactos de la libreta, SMS/registro de llamadas, salud y actividad física, información financiera, historial web, identificadores de dispositivo o de publicidad, diagnósticos/crash logs, archivos y documentos, calendario.
+
+**Sensores** (acelerómetro/brújula para vuelco y realidad aumentada): procesados sólo en el teléfono → no se declaran.
+
+## Política de privacidad
+URL pública (GitHub Pages desde `/docs`): `https://djgad.github.io/kayak-seguro/privacy-policy.html`. Debe ser la misma en la ficha de Play y dentro de la app (Configuración → Política de privacidad).

@@ -6,6 +6,9 @@ import { colors, sizes } from '../theme';
 import { SPOT_NAME_MAX, SPOT_NOTE_MAX, defaultSpotName, validateSpot } from '../spotsLogic';
 import { formatUTM } from '../lib/utm';
 
+// v0.9: las ventanas también funcionan con el teléfono horizontal (en iOS el Modal es vertical por defecto)
+const ORIENTATIONS = ['portrait', 'landscape'];
+
 // draft: { mode: 'new'|'edit', lat, lon, name, note, source }
 export default function SpotForm({ draft, saving, onSave, onCancel }) {
   const [name, setName] = useState('');
@@ -36,7 +39,7 @@ export default function SpotForm({ draft, saving, onSave, onCancel }) {
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onCancel}>
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onCancel} supportedOrientations={ORIENTATIONS}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.backdrop}>
         <View style={styles.sheet}>
           <Text style={styles.title}>{draft && draft.mode === 'edit' ? '✏️ Editar punto' : '⭐ Guardar punto de pesca'}</Text>
@@ -59,8 +62,8 @@ export default function SpotForm({ draft, saving, onSave, onCancel }) {
 
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(3,10,22,0.6)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: colors.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: sizes.pad, paddingBottom: 30, maxHeight: '90%' },
-  title: { fontSize: 19, fontWeight: '700', color: colors.navy, marginBottom: 4 },
+  sheet: { backgroundColor: colors.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: sizes.pad, paddingBottom: 30, maxHeight: '92%', width: '100%', maxWidth: 640, alignSelf: 'center' },
+  title: { fontSize: 19, fontWeight: '700', color: colors.text, marginBottom: 4 },
   private: { fontSize: sizes.fontSmall, fontWeight: '600', color: colors.sea, marginBottom: 2 },
-  small: { fontSize: sizes.fontSmall, color: colors.textSoft, marginVertical: 6, fontWeight: '700' },
+  small: { fontSize: sizes.fontSmall, color: colors.textSoft, marginVertical: 6, fontWeight: '500' },
 });

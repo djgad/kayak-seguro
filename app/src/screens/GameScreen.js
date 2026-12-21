@@ -1,8 +1,9 @@
 // v0.5 — Juego y medallas: nivel, rango, barra de experiencia, puntos por especie y colección de medallas.
 // Todo se calcula desde tus capturas (src/gameLogic.js).
 import React, { useMemo, useState } from 'react';
-import { Dimensions, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { BigButton, Card, Header, ProgressBar, SectionTitle } from '../components/ui';
+import { Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { BigButton, Card, Chip, Header, ProgressBar, SectionTitle } from '../components/ui';
+import { gridColumns } from '../uiLogic';
 import Gradient from '../components/Gradient';
 import Medal, { RankMedal } from '../components/Medal';
 import { colors, gradients, shadow, sizes } from '../theme';
@@ -45,8 +46,12 @@ export function LevelCard({ game, onPress, compact }) {
 export default function GameScreen({ game, loading, error, onRefresh, onBack }) {
   const [filter, setFilter] = useState('all');
   const [detail, setDetail] = useState(null);
-  const cols = Dimensions.get('window').width >= 600 ? 4 : 3;
-  const cell = Math.floor((Dimensions.get('window').width - sizes.pad * 2 - (cols - 1) * 10) / cols);
+  const win = useWindowDimensions();
+  const land = win.width > win.height;
+  // v0.9: columnas según el ancho (3 en vertical, 5–6 con el teléfono horizontal)
+  const inner = win.width - sizes.pad * 2;
+  const cols = gridColumns(inner, { minCell: 100, gap: 10, min: 3, max: 6 });
+  const cell = Math.floor((inner - (cols - 1) * 10) / cols);
 
   const medals = useMemo(() => {
     const all = sortMedalsForGrid(game ? game.medals : []);
@@ -84,15 +89,7 @@ export default function GameScreen({ game, loading, error, onRefresh, onBack }) 
         <SectionTitle>Mi colección</SectionTitle>
         <View style={styles.filters}>
           {FILTERS.map((f) => (
-            <Pressable
-              key={f.id}
-              onPress={() => setFilter(f.id)}
-              style={[styles.chip, filter === f.id && styles.chipOn]}
-              accessibilityRole="button"
-              accessibilityState={{ selected: filter === f.id }}
-            >
-              <Text style={[styles.chipText, filter === f.id && styles.chipTextOn]}>{f.label}</Text>
-            </Pressable>
+            <Chip key={f.id} label={f.label} on={filter === f.id} onPress={() => setFilter(f.id)} />
           ))}
         </View>
         <View style={styles.grid}>
@@ -115,11 +112,11 @@ export default function GameScreen({ game, loading, error, onRefresh, onBack }) 
         {!medals.length ? <Text style={styles.small}>{filter === 'won' ? 'Aún no ganas medallas: registra tu primera captura en el zarpe.' : 'No hay medallas en este filtro.'}</Text> : null}
       </ScrollView>
 
-      <Modal visible={!!detail} transparent animationType="fade" onRequestClose={() => setDetail(null)}>
-        <View style={styles.modalBg}>
+      <Modal visible={!!detail} transparent animationType="fade" onRequestClose={() => setDetail(null)} supportedOrientations={['portrait', 'landscape']}>
+        <ScrollView contentContainerStyle={styles.modalBg}>
           {detail ? (
-            <View style={styles.modalCard}>
-              <Medal medal={detail} size={140} />
+            <View style={[styles.modalCard, land && styles.modalCardLand]}>
+              <Medal medal={detail} size={land ? 96 : 140} />
               <Text style={styles.modalTitle}>{detail.title}</Text>
               <Text style={[styles.modalState, { color: detail.unlocked ? colors.green : colors.textSoft }]}>{detail.unlocked ? '✅ Ganada' : '🔒 Bloqueada'}</Text>
               <Text style={styles.modalHowLabel}>¿Cómo se gana?</Text>
@@ -127,7 +124,7 @@ export default function GameScreen({ game, loading, error, onRefresh, onBack }) 
               <BigButton title="Cerrar" variant="secondary" onPress={() => setDetail(null)} style={{ alignSelf: 'stretch' }} />
             </View>
           ) : null}
-        </View>
+        </ScrollView>
       </Modal>
     </View>
   );
@@ -146,24 +143,25 @@ const styles = StyleSheet.create({
   pointsGrid: { flexDirection: 'row', flexWrap: 'wrap' },
   pointsItem: { width: '50%', flexDirection: 'row', alignItems: 'center', paddingVertical: 5, paddingRight: 10 },
   dot: { width: 14, height: 14, borderRadius: 7, marginRight: 8, borderWidth: 2, borderColor: colors.white },
-  pointsName: { flex: 1, fontSize: 16, fontWeight: '700', color: colors.text },
-  pointsVal: { fontSize: 16, fontWeight: '700', color: colors.navy },
+  pointsName: { flex: 1, fontSize: 15, fontWeight: '600', color: colors.text },
+  pointsVal: { fontSize: 15, fontWeight: '700', color: colors.text, minWidth: 24, textAlign: 'right' },
   small: { fontSize: sizes.fontSmall, color: colors.textSoft, marginTop: 8, lineHeight: 19 },
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
-  chip: { minHeight: sizes.chip, paddingHorizontal: 14, borderRadius: sizes.chip / 2, borderWidth: 2, borderColor: colors.navy, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white },
+  chip: { minHeight: sizes.chip, paddingHorizontal: 14, borderRadius: sizes.chip / 2, borderWidth: 2, borderColor: colors.navy, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
   chipOn: { backgroundColor: colors.navy },
-  chipText: { fontSize: 16, fontWeight: '600', color: colors.navy },
+  chipText: { fontSize: 16, fontWeight: '600', color: colors.text },
   chipTextOn: { color: colors.white },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  cell: { backgroundColor: colors.white, borderRadius: 16, alignItems: 'center', paddingVertical: 10, paddingHorizontal: 4, borderWidth: 1, borderColor: colors.borderSoft, minHeight: 52 },
+  cell: { backgroundColor: colors.card, borderRadius: 16, alignItems: 'center', paddingVertical: 10, paddingHorizontal: 4, borderWidth: 1, borderColor: colors.borderSoft, minHeight: 52 },
   cellLocked: { backgroundColor: colors.surfaceMuted },
-  cellTitle: { fontSize: 13, fontWeight: '700', color: colors.navy, textAlign: 'center', marginTop: 4 },
+  cellTitle: { fontSize: 13, fontWeight: '700', color: colors.text, textAlign: 'center', marginTop: 4 },
   cellTitleLocked: { color: colors.muted },
   how: { fontSize: 12, fontWeight: '600', color: colors.sea, marginTop: 2 },
-  modalBg: { flex: 1, backgroundColor: 'rgba(3,10,22,0.7)', alignItems: 'center', justifyContent: 'center', padding: 16 },
-  modalCard: { width: '100%', maxWidth: 400, backgroundColor: colors.white, borderRadius: 22, padding: 16, alignItems: 'center' },
-  modalTitle: { fontSize: 18, fontWeight: '700', color: colors.navy, marginTop: 8, textAlign: 'center' },
+  modalBg: { flexGrow: 1, backgroundColor: 'rgba(3,10,22,0.7)', alignItems: 'center', justifyContent: 'center', padding: 16 },
+  modalCardLand: { maxWidth: 520 },
+  modalCard: { width: '100%', maxWidth: 400, backgroundColor: colors.card, borderRadius: 22, padding: 16, alignItems: 'center' },
+  modalTitle: { fontSize: 18, fontWeight: '700', color: colors.text, marginTop: 8, textAlign: 'center' },
   modalState: { fontSize: 16, fontWeight: '700', marginTop: 4 },
   modalHowLabel: { fontSize: 13, fontWeight: '700', color: colors.textSoft, textTransform: 'uppercase', marginTop: 12 },
-  modalHow: { fontSize: 16, fontWeight: '700', color: colors.text, textAlign: 'center', marginTop: 4, marginBottom: 8, lineHeight: 22 },
+  modalHow: { fontSize: 16, fontWeight: '500', color: colors.text, textAlign: 'center', marginTop: 4, marginBottom: 8, lineHeight: 22 },
 });

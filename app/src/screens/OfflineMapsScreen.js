@@ -1,7 +1,7 @@
 // "Mapas sin conexión": descargar las teselas de la zona alrededor de tu posición (o del centro del mapa)
 // para ver el mapa en el mar sin datos móviles.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import KayakMap from '../components/MapView';
 import { Banner, BigButton, Card, Chip, Header } from '../components/ui';
 import { colors, sizes } from '../theme';
@@ -112,11 +112,15 @@ export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack
 
   const pct = progress && progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
   const cfg = tileConfig();
+  const win = useWindowDimensions();
+  // v0.9: con el teléfono horizontal, mapa a la izquierda y opciones a la derecha
+  const land = win.width > win.height && win.width >= 560;
 
   return (
     <View style={styles.root}>
       <Header title="Mapas sin conexión" onBack={downloading ? undefined : onBack} />
-      <View style={styles.mapBox}>
+      <View style={land ? styles.split : styles.flex}>
+      <View style={land ? styles.mapSide : styles.mapBox}>
         <KayakMap
           ref={mapRef}
           me={me}
@@ -131,7 +135,7 @@ export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack
           <Text style={styles.crossText}>+</Text>
         </View>
       </View>
-      <ScrollView contentContainerStyle={styles.body}>
+      <ScrollView style={land ? { width: Math.round(win.width * 0.55), flexGrow: 0 } : styles.flex} contentContainerStyle={styles.body}>
         <Banner
           tone="warn"
           text="Prueba de concepto: los servidores públicos de OpenStreetMap, Esri y OpenTopoMap no permiten descargas masivas para una app publicada. Úsalo sólo para probar; la versión final necesita un proveedor de teselas que permita uso sin conexión."
@@ -217,7 +221,7 @@ export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack
                 </Text>
                 <Text style={styles.small}>{formatUTM(zn.lat, zn.lon)}</Text>
                 <Text style={styles.small}>
-                  Zooms {zn.minZ}–{zn.maxZ} · {formatClockDay(zn.createdAt)} · tocar para verla
+                  Zooms {zn.minZ}–{zn.maxZ} · {formatClockDay(zn.createdAt)} · toca para verla
                 </Text>
               </Pressable>
               <BigButton variant="outline" title="Borrar" onPress={() => remove(zn)} style={styles.del} disabled={downloading} />
@@ -229,6 +233,7 @@ export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack
           "KayakSeguro/1.0 (prototipo)". Sobre zoom 15 el mapa sin señal se ve borroso o en blanco.
         </Text>
       </ScrollView>
+      </View>
     </View>
   );
 }
@@ -236,19 +241,22 @@ export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   mapBox: { height: 230 },
+  mapSide: { flex: 1 },
+  split: { flex: 1, flexDirection: 'row' },
+  flex: { flex: 1 },
   cross: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
   crossText: { fontSize: 26, fontWeight: '700', color: colors.navy },
   body: { padding: sizes.pad, paddingBottom: 48 },
-  label: { fontSize: sizes.font, fontWeight: '700', color: colors.navy, marginBottom: 6 },
-  value: { fontSize: 17, fontWeight: '700', color: colors.navy, marginTop: 6 },
+  label: { fontSize: sizes.font, fontWeight: '700', color: colors.text, marginBottom: 6 },
+  value: { fontSize: 17, fontWeight: '700', color: colors.text, marginTop: 6 },
   small: { fontSize: sizes.fontSmall, color: colors.textSoft, marginTop: 4, lineHeight: 19 },
-  estimate: { fontSize: 16, fontWeight: '600', color: colors.navy, marginTop: 10, lineHeight: 22 },
+  estimate: { fontSize: 16, fontWeight: '600', color: colors.text, marginTop: 10, lineHeight: 22 },
   // opciones del mismo ancho (2 o 3 por fila; las 4 capas en una grilla de 2 x 2)
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 },
   gridItem: { flexBasis: '45%' },
   bar: { height: 18, borderRadius: 9, backgroundColor: colors.divider, overflow: 'hidden' },
   barFill: { height: 18, backgroundColor: colors.sea },
   zone: { flexDirection: 'row', alignItems: 'center', borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 8 },
-  zoneTitle: { fontSize: 16, fontWeight: '600', color: colors.navy },
+  zoneTitle: { fontSize: 16, fontWeight: '600', color: colors.text },
   del: { minWidth: 100, marginLeft: 8 },
 });

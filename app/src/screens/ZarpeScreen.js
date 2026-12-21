@@ -143,13 +143,13 @@ export default function ZarpeScreen({ contacts, onBack, onStarted }) {
   return (
     <View style={styles.root}>
       <Header title="Marcar zarpe" onBack={onBack} />
-      <ScrollView contentContainerStyle={styles.body}>
+      <ScrollView contentContainerStyle={[styles.body, styles.bodyMax]}>
         <Card>
           <Text style={styles.label}>1. Tu posición</Text>
           {locating ? (
             <View style={styles.rowCenter}>
               <ActivityIndicator size="large" color={colors.navy} />
-              <Text style={styles.text}>  Buscando señal GPS…</Text>
+              <Text style={[styles.text, { marginLeft: 10 }]}>Buscando señal GPS…</Text>
             </View>
           ) : pos ? (
             <>
@@ -176,7 +176,7 @@ export default function ZarpeScreen({ contacts, onBack, onStarted }) {
           <BigButton title={etaTouched ? 'Cambiar hora' : 'Elegir hora de arribo'} variant="secondary" onPress={chooseEta} />
           <Text style={styles.small}>
             A las {formatClockDay(alarmAt, now)} sonará la alarma "¿Todo bien en el mar?". Si no confirmas antes de tu hora de arribo, se avisa a tus{' '}
-            {contacts.length} contacto(s) de emergencia y a los kayakistas a menos de 5 km.
+            {contacts.length} {contacts.length === 1 ? 'contacto' : 'contactos'} de emergencia y a los kayakistas a menos de 5 km.
           </Text>
         </Card>
 
@@ -215,12 +215,14 @@ export default function ZarpeScreen({ contacts, onBack, onStarted }) {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   body: { padding: sizes.pad, paddingBottom: 40 },
-  label: { fontSize: sizes.font, fontWeight: '700', color: colors.navy, marginBottom: 8 },
-  value: { fontSize: 17, fontWeight: '700', color: colors.navy },
-  eta: { fontSize: 32, fontWeight: '700', color: colors.navy, fontVariant: ['tabular-nums'] },
+  // v0.9: en horizontal el formulario no se estira de lado a lado
+  bodyMax: { width: '100%', maxWidth: 720, alignSelf: 'center' },
+  label: { fontSize: sizes.font, fontWeight: '700', color: colors.text, marginBottom: 8 },
+  value: { fontSize: 17, fontWeight: '700', color: colors.text },
+  eta: { fontSize: 32, fontWeight: '700', color: colors.text, fontVariant: ['tabular-nums'] },
   text: { fontSize: sizes.font, color: colors.text },
   small: { fontSize: sizes.fontSmall, color: colors.textSoft, marginTop: 4, lineHeight: 19 },
   rowCenter: { flexDirection: 'row', alignItems: 'center', minHeight: 52 },
   attention: { borderColor: colors.orange, borderWidth: 3 },
-  reminder: { fontSize: sizes.fontSmall, fontWeight: '600', color: colors.navy, marginVertical: 6, lineHeight: 19 },
+  reminder: { fontSize: sizes.fontSmall, fontWeight: '600', color: colors.text, marginVertical: 6, lineHeight: 19 },
 });

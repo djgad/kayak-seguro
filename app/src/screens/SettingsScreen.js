@@ -1,18 +1,99 @@
 // Configuración: a qué proyecto de Supabase se conecta la app, prueba de conexión, SMS automático y mensajes enviados.
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Appearance, BackHandler, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import Constants from 'expo-constants';
+import { reloadAppAsync } from 'expo';
 import { BigButton, Card, Header } from '../components/ui';
-import { colors, sizes } from '../theme';
+import { colors, sizes, themeInfo } from '../theme';
+import { THEME_LABELS, THEME_PREFS, resolveScheme } from '../themeLogic';
 import { api, supabaseUrl, testConnection } from '../data';
 import { OUTBOX_KIND_ES, OUTBOX_STATUS_ES } from '../supabaseLogic';
 import { formatClockDay, formatPhone } from '../logic';
 import ShareCatchesRow from '../components/ShareCatchesRow';
-import { getContactsCache, getUser } from '../storage';
+import { getContactsCache, getThemePref, getUser, setThemePref } from '../storage';
 import { getSmsStatus, prepareSmsAlerts, sendTestSms, setSmsEnabled, smsErrorText } from '../smsAlert';
 import ZarpeMusicRow from '../components/ZarpeMusicRow';
 
-export default function SettingsScreen({ onBack, loggedIn, share, onShareChange }) {
+const PRIVACY_URL = 'https://djgad.github.io/kayak-seguro/privacy-policy.html';
+
+// v0.8 — Modo nocturno: Automático (como el teléfono) / Claro / Oscuro. Se aplica al volver a abrir la app.
+const THEME_ICONS = { auto: '📱', light: '☀️', dark: '🌙' };
+
+function restartApp() {
+  reloadAppAsync('Modo nocturno').catch(() => BackHandler.exitApp());
+}
+
+function ThemeRow() {
+  const [pref, setPref] = useState(themeInfo.pref);
+  useEffect(() => {
+    getThemePref().then(setPref).catch(() => {});
+  }, []);
+  const choose = async (p) => {
+    if (p === pref) return;
+    setPref(p);
+    await setThemePref(p).catch(() => {});
+    let system = null;
+    try {
+      system = Appearance.getColorScheme();
+    } catch {}
+    if (resolveScheme(p, system) === themeInfo.scheme) return;
+    Alert.alert('Modo nocturno', 'Se aplica al volver a abrir la app. Si tienes un zarpe activo, se mantiene.', [
+      { text: 'Más tarde', style: 'cancel' },
+      { text: 'Reiniciar ahora', onPress: restartApp },
+    ]);
+  };
+  return (
+    <View style={styles.themeRow} accessibilityRole="radiogroup">
+      {THEME_PREFS.map((p) => {
+        const on = pref === p;
+        return (
+          <Pressable
+            key={p}
+            onPress={() => choose(p)}
+            style={({ pressed }) => [styles.themeChip, on && styles.themeChipOn, pressed && !on && styles.themeChipPressed]}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: on }}
+            accessibilityLabel={`Modo ${THEME_LABELS[p]}`}
+          >
+            <Text style={styles.themeIcon}>{THEME_ICONS[p]}</Text>
+            <Text style={[styles.themeText, on && styles.themeTextOn]} numberOfLines={1}>
+              {THEME_LABELS[p]}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export default function SettingsScreen({ onBack, loggedIn, share, onShareChange, onAccountDeleted }) {
+  // v0.7 (Play Store): eliminar la cuenta desde la app
+  const [deleting, setDeleting] = useState(false);
+  const confirmDelete = () =>
+    Alert.alert(
+      'Eliminar mi cuenta',
+      'Se borrarán tu cuenta, tus zarpes, rutas, capturas, puntos, contactos y mensajes. No se puede deshacer.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Eliminar',
+          style: 'destructive',
+          onPress: async () => {
+            setDeleting(true);
+            try {
+              await api.deleteMyAccount();
+              Alert.alert('Cuenta eliminada', 'Tu cuenta y tus datos fueron borrados.');
+              if (onAccountDeleted) await onAccountDeleted();
+            } catch (e) {
+              const busy = e && e.status === 409;
+              Alert.alert('No se pudo eliminar', busy ? 'Primero cierra tu zarpe activo ("Llegué a tierra").' : (e && e.message) || 'Intenta de nuevo con conexión a internet.');
+            } finally {
+              setDeleting(false);
+            }
+          },
+        },
+      ],
+    );
   const [result, setResult] = useState(null);
   const [testing, setTesting] = useState(false);
   const [settings, setSettings] = useState(null);
@@ -196,8 +277,28 @@ export default function SettingsScreen({ onBack, loggedIn, share, onShareChange 
         ) : null}
 
         <Card>
+          <Text style={styles.label}>Modo nocturno</Text>
+          <ThemeRow />
+          <Text style={styles.p}>Automático usa el modo claro u oscuro de tu teléfono. El modo oscuro cansa menos la vista de noche.</Text>
+        </Card>
+
+        <Card>
           <Text style={styles.label}>Sonido</Text>
           <ZarpeMusicRow />
+        </Card>
+
+        <Card>
+          <Text style={styles.label}>Privacidad y cuenta</Text>
+          <BigButton variant="outline" title="Política de privacidad" onPress={() => Linking.openURL(PRIVACY_URL).catch(() => {})} />
+          {loggedIn ? (
+            <BigButton
+              variant="danger"
+              title="Eliminar mi cuenta"
+              subtitle="Borra tu cuenta y todos tus datos"
+              loading={deleting}
+              onPress={confirmDelete}
+            />
+          ) : null}
         </Card>
 
         <Text style={styles.small}>Kayak Seguro {(Constants.expoConfig && Constants.expoConfig.version) || ''}</Text>
@@ -221,4 +322,23 @@ const styles = StyleSheet.create({
   msgMeta: { fontSize: sizes.fontSmall, color: colors.textSoft, marginTop: 2 },
   msgBody: { fontSize: sizes.fontSmall, color: colors.text, marginTop: 4, lineHeight: 18 },
   small: { fontSize: sizes.fontSmall, color: colors.textSoft, textAlign: 'center', marginTop: 12 },
+  themeRow: { flexDirection: 'row', gap: sizes.gap, marginBottom: 8 },
+  themeChip: {
+    flex: 1,
+    minHeight: sizes.chip,
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 6,
+  },
+  themeChipOn: { borderColor: colors.orange, backgroundColor: colors.pressedSoft },
+  themeChipPressed: { backgroundColor: colors.pressedSoft },
+  themeIcon: { fontSize: 16 },
+  themeText: { fontSize: 15, fontWeight: '600', color: colors.text },
+  themeTextOn: { fontWeight: '700' },
 });

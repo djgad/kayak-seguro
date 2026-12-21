@@ -1,0 +1,176 @@
+# Compila el paquete para Google Play (.aab) de Kayak Seguro, firmado con la CLAVE DE SUBIDA (upload key).
+# Variante KS_DIST=play (ver app/app.config.js): sin SEND_SMS ni ubicación "todo el tiempo".
+# Sólo se ejecuta a mano: pestaña Actions → "AAB Google Play" → Run workflow.
+# El resultado queda como artefacto descargable de esta ejecución (NO se publica un Release ni se sube a Play):
+# se sube a mano en Play Console → Pruebas → Prueba interna/cerrada → Crear versión.
+#
+# Secretos necesarios (Settings → Secrets and variables → Actions → New repository secret):
+#   ANDROID_KEYSTORE_BASE64   el archivo upload-keystore.jks en base64 (base64 -w0 upload-keystore.jks)
+#   ANDROID_KEYSTORE_PASSWORD contraseña del keystore
+#   ANDROID_KEY_ALIAS         alias de la clave (ej. upload)
+#   ANDROID_KEY_PASSWORD      contraseña de la clave
+# Cómo crearlos: docs/play-store/checklist.md
+name: AAB Google Play
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: "versionCode (entero, mayor que el de la última subida a Play). Vacío = 1000 + número de ejecución."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-play
+  cancel-in-progress: false
+
+jobs:
+  aab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: app
+    env:
+      KS_DIST: play
+    steps:
+      - name: Revisar secretos de firma
+        working-directory: .
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KS_KEYPASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=""
+          [ -n "$KS_B64" ] || missing="$missing ANDROID_KEYSTORE_BASE64"
+          [ -n "$KS_PASS" ] || missing="$missing ANDROID_KEYSTORE_PASSWORD"
+          [ -n "$KS_ALIAS" ] || missing="$missing ANDROID_KEY_ALIAS"
+          [ -n "$KS_KEYPASS" ] || missing="$missing ANDROID_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error title=Faltan secretos de firma::Agrega en Settings → Secrets and variables → Actions:$missing. Instrucciones en docs/play-store/checklist.md (sección 'Clave de subida')."
+            exit 1
+          fi
+
+      - name: Número de versión (versionCode)
+        working-directory: .
+        env:
+          INPUT_CODE: ${{ inputs.version_code }}
+        run: |
+          code="${INPUT_CODE:-$((1000 + ${{ github.run_number }}))}"
+          case "$code" in (*[!0-9]*|'') echo "::error::version_code debe ser un entero positivo (recibido: $code)"; exit 1;; esac
+          if [ "$code" -lt 1 ] || [ "$code" -gt 2100000000 ]; then echo "::error::version_code fuera de rango"; exit 1; fi
+          echo "KS_VERSION_CODE=$code" >> "$GITHUB_ENV"
+          echo "versionCode = $code"
+
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Pruebas
+        run: node --test test/
+
+      - name: Revisar configuración de Play (sin SEND_SMS ni ubicación en segundo plano)
+        env:
+          EXPO_OFFLINE: 1
+        run: |
+          npx expo config --type public --json > "$RUNNER_TEMP/expo-config.json"
+          node -e '
+            const fs = require("fs");
+            const raw = fs.readFileSync(process.argv[1], "utf8");
+            const cfg = JSON.parse(raw.slice(raw.indexOf("{")));
+            const perms = (cfg.android && cfg.android.permissions) || [];
+            const bad = perms.filter((p) => /SEND_SMS|ACCESS_BACKGROUND_LOCATION|READ_SMS|RECEIVE_SMS|CALL_LOG/.test(p));
+            if (bad.length) { console.error("::error::Permisos no permitidos en la variante play: " + bad.join(", ")); process.exit(1); }
+            if (!cfg.extra || cfg.extra.distribution !== "play" || cfg.extra.smsAuto !== false) { console.error("::error::app.config.js no aplicó KS_DIST=play"); process.exit(1); }
+            console.log("OK versión", cfg.version, "versionCode", cfg.android.versionCode, "permisos:", perms.join(", "));
+          ' "$RUNNER_TEMP/expo-config.json"
+
+      - name: Generar proyecto Android
+        run: npx expo prebuild --platform android --no-install
+        env:
+          CI: 1
+          EXPO_OFFLINE: 1
+
+      - name: Preparar la clave de subida
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          umask 077
+          printf '%s' "$KS_B64" | base64 -d > "$RUNNER_TEMP/upload.keystore"
+          [ -s "$RUNNER_TEMP/upload.keystore" ] || { echo "::error::ANDROID_KEYSTORE_BASE64 no es un base64 válido"; exit 1; }
+          echo "KS_UPLOAD_STORE_FILE=$RUNNER_TEMP/upload.keystore" >> "$GITHUB_ENV"
+          # La firma de release se agrega DESPUÉS de prebuild (android/ se genera de nuevo en cada compilación).
+          # Las contraseñas se leen de variables de entorno: no quedan escritas en ningún archivo.
+          cat >> android/app/build.gradle <<'GRADLE'
+
+          // --- Kayak Seguro (android-play.yml): firma de release con la clave de subida de Google Play ---
+          android {
+              signingConfigs {
+                  ksUpload {
+                      storeFile file(System.getenv("KS_UPLOAD_STORE_FILE"))
+                      storePassword System.getenv("KS_UPLOAD_STORE_PASSWORD")
+                      keyAlias System.getenv("KS_UPLOAD_KEY_ALIAS")
+                      keyPassword System.getenv("KS_UPLOAD_KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.ksUpload
+                  }
+              }
+          }
+          GRADLE
+
+      - name: Compilar AAB firmado
+        working-directory: app/android
+        env:
+          KS_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KS_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew bundleRelease --no-daemon
+
+      - name: Verificar firma y permisos del manifiesto final
+        working-directory: app/android
+        run: |
+          AAB=app/build/outputs/bundle/release/app-release.aab
+          [ -s "$AAB" ] || { echo "::error::No se generó $AAB"; exit 1; }
+          cert=$(keytool -printcert -jarfile "$AAB")
+          echo "$cert" | grep -E "Owner|SHA256" || true
+          if echo "$cert" | grep -q "CN=Android Debug"; then
+            echo "::error::El AAB quedó firmado con la clave de depuración, no con la clave de subida."; exit 1
+          fi
+          manifest=$(find app/build/intermediates -type f -name AndroidManifest.xml -path "*release*" | grep -iE "merged_manifest|bundle_manifest" | head -n 1)
+          [ -n "$manifest" ] || { echo "::error::No se encontró el manifiesto final"; exit 1; }
+          echo "Manifiesto: $manifest"
+          grep -o 'uses-permission[^>]*android:name="[^"]*"' "$manifest" | sed 's/.*name="//;s/"$//' | sort -u
+          if grep -qE 'android:name="android\.permission\.(SEND_SMS|READ_SMS|RECEIVE_SMS|READ_CALL_LOG|ACCESS_BACKGROUND_LOCATION)"' "$manifest"; then
+            echo "::error::El manifiesto final todavía tiene un permiso que Play rechaza para esta app."; exit 1
+          fi
+          cp "$AAB" "$GITHUB_WORKSPACE/KayakSeguro-play-${KS_VERSION_CODE}.aab"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KayakSeguro-play-aab-${{ env.KS_VERSION_CODE }}
+          path: KayakSeguro-play-*.aab
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Borrar la clave de subida del runner
+        if: always()
+        working-directory: .
+        run: rm -f "$RUNNER_TEMP/upload.keystore"

@@ -41,7 +41,7 @@ export default function ShareCatchesRow({ share, onChange, compact }) {
 const styles = StyleSheet.create({
   shareRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8 },
   shareRowCompact: { paddingVertical: 2 },
-  shareTitle: { fontSize: 15, fontWeight: '700', color: colors.navy },
+  shareTitle: { fontSize: 15, fontWeight: '700', color: colors.text },
   shareSub: { fontSize: 13, fontWeight: '600', color: colors.textSoft, marginTop: 1 },
   switch: { transform: [{ scaleX: 1.2 }, { scaleY: 1.2 }], marginLeft: 10 },
 });

@@ -1559,7 +1559,7 @@ export default function App() {
   } else if (!isConfigured) {
     content = <SetupScreen />;
   } else if (screen === 'settings') {
-    content = <SettingsScreen onBack={() => setScreen(token ? settingsReturn : 'login')} loggedIn={!!token} share={share} onShareChange={onShareChange} />;
+    content = <SettingsScreen onBack={() => setScreen(token ? settingsReturn : 'login')} loggedIn={!!token} share={share} onShareChange={onShareChange} onAccountDeleted={() => logoutLocal({ remote: false })} />;
   } else if (!token) {
     content = <LoginScreen onLoggedIn={onLoggedIn} onOpenSettings={() => openSettings('login')} />;
   } else if (screen === 'contacts') {
@@ -1781,6 +1781,7 @@ export default function App() {
             conditions={conditions}
             conditionsLoading={conditionsLoading}
             onlineText={onlineBadgeText(online)}
+            online={online}
             onConditionsPress={showConditions}
           />
         ) : null}

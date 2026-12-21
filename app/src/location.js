@@ -17,6 +17,7 @@ import { colors } from './theme';
 export const BACKGROUND_TASK = 'kayak-seguro-ubicacion';
 
 export const isExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+const askBackground = ((Constants.expoConfig && Constants.expoConfig.extra) || {}).backgroundLocation !== false;
 
 // v4: un punto cada 5 s o cada 5 m (lo que ocurra primero según el sistema) para grabar toda la trayectoria.
 const TIME_INTERVAL_MS = 5000;
@@ -194,11 +195,15 @@ export async function startTracking(tripId) {
     // v4: el servicio en primer plano de Android ("Kayak Seguro está registrando tu ruta") sigue recibiendo
     // posiciones con la pantalla apagada. Iniciado con la app abierta funciona incluso con el permiso
     // "Sólo mientras se usa la app"; "Permitir todo el tiempo" lo hace más robusto (Android no lo corta).
-    let bgGranted = false;
-    try {
-      const bg = await Location.requestBackgroundPermissionsAsync();
-      bgGranted = !!bg.granted;
-    } catch {}
+    // v0.8: en la versión de Google Play (app.config.js → extra.backgroundLocation = false) no existe el permiso
+    // "Permitir todo el tiempo": basta el servicio en primer plano iniciado con la app abierta.
+    let bgGranted = !askBackground;
+    if (askBackground) {
+      try {
+        const bg = await Location.requestBackgroundPermissionsAsync();
+        bgGranted = !!bg.granted;
+      } catch {}
+    }
     try {
       const already = await Location.hasStartedLocationUpdatesAsync(BACKGROUND_TASK).catch(() => false);
       if (!already) await Location.startLocationUpdatesAsync(BACKGROUND_TASK, TASK_OPTIONS);

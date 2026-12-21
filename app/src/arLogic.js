@@ -203,6 +203,58 @@ function pathSegments(x0, y0, x1, y1, n = 14, widthStart = 64, widthEnd = 8) {
   return out;
 }
 
+// ---------- v0.9: teléfono girado (horizontal) ----------
+// Rotación de la pantalla a partir de la gravedad medida por el acelerómetro (convención de Android: +1 g en el eje
+// que apunta hacia arriba). Devuelve cuánto se giró el teléfono en sentido antihorario desde vertical:
+// 0 = vertical, 90 = horizontal con el borde superior a la izquierda, 270 = borde superior a la derecha,
+// 180 = cabeza abajo; null si está casi plano (no se puede saber).
+function screenRotationFromGravity(g) {
+  if (!g || ![g.x, g.y, g.z].every((v) => typeof v === 'number' && Number.isFinite(v))) return null;
+  const m = Math.hypot(g.x, g.y, g.z);
+  if (m < 1e-3) return null;
+  const x = g.x / m;
+  const y = g.y / m;
+  if (Math.hypot(x, y) < 0.5) return null; // plano: la gravedad cae sobre el eje z
+  if (Math.abs(y) >= Math.abs(x)) return y > 0 ? 0 : 180;
+  return x > 0 ? 90 : 270;
+}
+
+// La brújula del sistema (expo-location) da el rumbo del BORDE SUPERIOR del teléfono. Con el teléfono horizontal y
+// la pantalla hacia ti, la cámara mira 90° a la derecha del borde superior (borde a la izquierda) o 90° a la
+// izquierda (borde a la derecha). En vertical se devuelve tal cual; null si no se conoce la rotación.
+function compassToCamera(topEdgeDeg, rotationDeg) {
+  if (typeof topEdgeDeg !== 'number' || !Number.isFinite(topEdgeDeg)) return null;
+  if (rotationDeg === 0 || rotationDeg === 180) return norm360(topEdgeDeg);
+  if (rotationDeg === 90) return norm360(topEdgeDeg + 90);
+  if (rotationDeg === 270) return norm360(topEdgeDeg - 90);
+  return null;
+}
+
+// Campo de visión y proporción de la imagen de la cámara según la orientación de la pantalla. El rumbo de la cámara
+// (eje −Z) no cambia al girar el teléfono; lo que cambia es qué lado del sensor 4:3 queda horizontal.
+function arViewForLayout(width, height, hFovPortraitDeg = AR_HFOV_DEG) {
+  const landscape = typeof width === 'number' && typeof height === 'number' && width > height;
+  if (!landscape) return { landscape: false, hFovDeg: hFovPortraitDeg, imageAspect: 1 / CAMERA_ASPECT };
+  return { landscape: true, hFovDeg: verticalFov(hFovPortraitDeg, CAMERA_ASPECT), imageAspect: CAMERA_ASPECT };
+}
+
+// Objetivo de la guía con cámara a partir de un punto de pesca ({ lat, lon, name }, números o texto).
+// null si no tiene coordenadas válidas (entonces la guía va al punto de zarpe).
+function arTargetFrom(t) {
+  if (!t) return null;
+  const lat = typeof t.lat === 'string' ? Number(t.lat.replace(',', '.')) : t.lat;
+  const lon = typeof t.lon === 'string' ? Number(t.lon.replace(',', '.')) : t.lon;
+  if (typeof lat !== 'number' || typeof lon !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  const name = typeof t.name === 'string' && t.name.trim() ? t.name.trim() : 'Punto de pesca';
+  return { lat, lon, name };
+}
+
+// Título de la pantalla de guía con cámara.
+function arTitle(spot) {
+  return spot ? `Ir a: ${spot.name}` : 'Vuelta a casa';
+}
+
 module.exports = {
   AR_HFOV_DEG,
   CAMERA_ASPECT,
@@ -227,4 +279,9 @@ module.exports = {
   departurePoint,
   computeArGuide,
   pathSegments,
+  screenRotationFromGravity,
+  compassToCamera,
+  arViewForLayout,
+  arTargetFrom,
+  arTitle,
 };

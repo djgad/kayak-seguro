@@ -4,9 +4,10 @@ import { registerRootComponent } from 'expo';
 // también cuando Android despierta la app sólo para entregar posiciones.
 import './src/location';
 
-import App from './App';
+// v0.8: Root aplica el modo nocturno guardado y después carga App.js (ver src/Root.js).
+import Root from './src/Root';
 
-// registerRootComponent calls AppRegistry.registerComponent('main', () => App);
+// registerRootComponent calls AppRegistry.registerComponent('main', () => Root);
 // It also ensures that whether you load the app in Expo Go or in a native build,
 // the environment is set up appropriately
-registerRootComponent(App);
+registerRootComponent(Root);
