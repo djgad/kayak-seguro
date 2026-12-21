@@ -1,7 +1,7 @@
 // Panel principal del kayakista (v0.5: tarjeta destacada con el estado y el botón de zarpe, accesos rápidos,
 // "Mi nivel" y contactos de emergencia).
-import React from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Animated, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Banner, BigButton, Card, CountBadge, SectionTitle } from '../components/ui';
 import { ConnectionBadge } from '../components/Alerts';
 import Gradient from '../components/Gradient';
@@ -50,6 +50,47 @@ function Tile({ icon, label, sub, onPress, badge, target, tone, disabled, width 
     </View>
   );
 }
+
+// v0.8: aviso verde destacado de zarpe activo (para no olvidar marcar "Llegué a tierra" al volver)
+function ActiveTripBanner({ trip, onPress }) {
+  const pulse = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 900, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0, duration: 900, useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+  const emergency = trip.status === 'emergency';
+  const bg = emergency ? colors.red : '#157A3A';
+  const when = trip.status === 'returning' && trip.returnDeadline ? `marca tu llegada antes de las ${formatClockDay(trip.returnDeadline)}` : `llegada estimada ${formatClockDay(trip.eta)}`;
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [banner.wrap, { backgroundColor: bg }, pressed && { opacity: 0.9 }]} accessibilityRole="button" accessibilityLabel={`Tienes un zarpe activo, ${when}. Abrir mi zarpe`}>
+      <View style={banner.dotBox}>
+        <Animated.View style={[banner.ring, { opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.15, 0.7] }), transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.8, 1.5] }) }] }]} />
+        <View style={banner.dot} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={banner.title}>{emergency ? '🆘 Emergencia activa' : '⛵ Tienes un zarpe activo'}</Text>
+        <Text style={banner.sub}>{emergency ? 'Abre tu zarpe para avisar que estás bien' : `Al llegar, marca "Llegué a tierra" · ${when}`}</Text>
+      </View>
+      <Text style={banner.go}>›</Text>
+    </Pressable>
+  );
+}
+
+const banner = StyleSheet.create({
+  wrap: { flexDirection: 'row', alignItems: 'center', borderRadius: 16, paddingVertical: 12, paddingHorizontal: 14, marginBottom: 10, gap: 12, elevation: 3 },
+  dotBox: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center' },
+  ring: { position: 'absolute', width: 22, height: 22, borderRadius: 11, backgroundColor: '#B8F5C8' },
+  dot: { width: 12, height: 12, borderRadius: 6, backgroundColor: '#FFFFFF' },
+  title: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
+  sub: { color: '#E3F7E9', fontSize: 13, fontWeight: '600', marginTop: 2 },
+  go: { color: '#FFFFFF', fontSize: 28, fontWeight: '700', marginLeft: 4 },
+});
 
 export default function DashboardScreen({
   user,
@@ -104,6 +145,7 @@ export default function DashboardScreen({
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} />}>
+      {trip ? <ActiveTripBanner trip={trip} onPress={onOpenTrip} /> : null}
       <View style={wide ? styles.topRow : null}>
         <View style={wide ? styles.topMain : null}>
           <View style={styles.hero}>
