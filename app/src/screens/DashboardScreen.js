@@ -51,40 +51,51 @@ function Tile({ icon, label, sub, onPress, badge, target, tone, disabled, width 
   );
 }
 
-// v0.8: aviso verde destacado de zarpe activo (para no olvidar marcar "Llegué a tierra" al volver)
-function ActiveTripBanner({ trip, onPress }) {
+// v0.8.2: "Ver mi zarpe" parpadea con un punto verde mientras hay un zarpe activo
+// (para no olvidar marcar "Llegué a tierra" al volver).
+function ActiveTripButton({ trip, onPress, style }) {
   const pulse = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 900, useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 0, duration: 900, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1, duration: 800, useNativeDriver: false }),
+        Animated.timing(pulse, { toValue: 0, duration: 800, useNativeDriver: false }),
       ]),
     );
     loop.start();
     return () => loop.stop();
   }, [pulse]);
   const emergency = trip.status === 'emergency';
-  const bg = emergency ? colors.red : '#157A3A';
-  const when = trip.status === 'returning' && trip.returnDeadline ? `marca tu llegada antes de las ${formatClockDay(trip.returnDeadline)}` : `llegada estimada ${formatClockDay(trip.eta)}`;
+  const glow = emergency ? '#FF4D5A' : '#3BE37A';
+  const sub = emergency
+    ? 'Emergencia activa: abre tu zarpe'
+    : trip.status === 'returning' && trip.returnDeadline
+      ? `Activo · marca tu llegada antes de las ${formatClockDay(trip.returnDeadline)}`
+      : `Activo · al llegar marca "Llegué a tierra"`;
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [banner.wrap, { backgroundColor: bg }, pressed && { opacity: 0.9 }]} accessibilityRole="button" accessibilityLabel={`Tienes un zarpe activo, ${when}. Abrir mi zarpe`}>
-      <View style={banner.dotBox}>
-        <Animated.View style={[banner.ring, { opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.15, 0.7] }), transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.8, 1.5] }) }] }]} />
+    <Animated.View
+      style={[
+        banner.btnWrap,
+        style,
+        {
+          borderColor: pulse.interpolate({ inputRange: [0, 1], outputRange: ['rgba(59,227,122,0.15)', glow] }),
+          opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.82, 1] }),
+        },
+      ]}
+    >
+      <BigButton big variant="success" title="⛵ Ver mi zarpe" subtitle={sub} onPress={onPress} accessibilityLabel={`Ver mi zarpe. Zarpe activo. ${sub}`} />
+      <View style={banner.dotBox} pointerEvents="none">
+        <Animated.View style={[banner.ring, { backgroundColor: glow, opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.2, 0.75] }), transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.8, 1.6] }) }] }]} />
         <View style={banner.dot} />
       </View>
-      <View style={{ flex: 1 }}>
-        <Text style={banner.title}>{emergency ? '🆘 Emergencia activa' : '⛵ Tienes un zarpe activo'}</Text>
-        <Text style={banner.sub}>{emergency ? 'Abre tu zarpe para avisar que estás bien' : `Al llegar, marca "Llegué a tierra" · ${when}`}</Text>
-      </View>
-      <Text style={banner.go}>›</Text>
-    </Pressable>
+    </Animated.View>
   );
 }
 
 const banner = StyleSheet.create({
+  btnWrap: { borderWidth: 3, borderRadius: 18, padding: 2 },
   wrap: { flexDirection: 'row', alignItems: 'center', borderRadius: 16, paddingVertical: 12, paddingHorizontal: 14, marginBottom: 10, gap: 12, elevation: 3 },
-  dotBox: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center' },
+  dotBox: { position: 'absolute', right: 16, top: 16, width: 22, height: 22, alignItems: 'center', justifyContent: 'center' },
   ring: { position: 'absolute', width: 22, height: 22, borderRadius: 11, backgroundColor: '#B8F5C8' },
   dot: { width: 12, height: 12, borderRadius: 6, backgroundColor: '#FFFFFF' },
   title: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
@@ -145,7 +156,6 @@ export default function DashboardScreen({
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} />}>
-      {trip ? <ActiveTripBanner trip={trip} onPress={onOpenTrip} /> : null}
       <View style={wide ? styles.topRow : null}>
         <View style={wide ? styles.topMain : null}>
           <View style={styles.hero}>
@@ -164,7 +174,7 @@ export default function DashboardScreen({
             ) : null}
             <View {...tZarpe}>
               {trip ? (
-                <BigButton big title="⛵ Ver mi zarpe" subtitle="Mapa, cuenta regresiva y confirmaciones" onPress={onOpenTrip} style={styles.heroBtn} />
+                <ActiveTripButton trip={trip} onPress={onOpenTrip} style={styles.heroBtn} />
               ) : (
                 <BigButton
                   big
