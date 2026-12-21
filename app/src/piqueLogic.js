@@ -214,13 +214,34 @@ function fillOpacity(t) {
   return Math.round((MIN_FILL + (MAX_FILL - MIN_FILL) * Math.max(0, Math.min(1, t))) * 100) / 100;
 }
 
+// v0.8.3: mapa de calor por cantidad de capturas: azul (pocas) → amarillo → rojo (más pique)
+const HEAT = [
+  [0, [43, 108, 176]], // azul
+  [0.5, [242, 194, 0]], // amarillo
+  [1, [214, 40, 40]], // rojo
+];
+function heatColor(t) {
+  const x = Math.max(0, Math.min(1, num(t) || 0));
+  for (let i = 1; i < HEAT.length; i++) {
+    const [t1, c1] = HEAT[i];
+    const [t0, c0] = HEAT[i - 1];
+    if (x <= t1) {
+      const k = (x - t0) / (t1 - t0);
+      const c = c0.map((v, j) => Math.round(v + (c1[j] - v) * k));
+      return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+    }
+  }
+  return '#D62828';
+}
+const HEAT_FILL = 0.55;
+
 // Pasos de la leyenda "pocas -> muchas"
 function legendSteps(max, steps = 4) {
   const m = Math.max(1, num(max) || 1);
   const out = [];
   for (let i = 0; i < steps; i++) {
     const t = steps === 1 ? 1 : i / (steps - 1);
-    out.push({ t, opacity: fillOpacity(t), catches: Math.max(1, Math.round(Math.exp(t * Math.log(m)))) });
+    out.push({ t, opacity: fillOpacity(t), color: heatColor(t), catches: Math.max(1, Math.round(Math.exp(t * Math.log(m)))) });
   }
   return out;
 }
@@ -237,8 +258,8 @@ function zonesToRects(zones, selectedId) {
       w: b[0][1],
       n: b[1][0],
       e: b[1][1],
-      color: z.color,
-      fill: fillOpacity(intensity(z.shownCatches || z.catches, max)),
+      color: heatColor(intensity(z.shownCatches || z.catches, max)),
+      fill: HEAT_FILL,
       sel: z.id === selectedId,
     };
   });
@@ -325,6 +346,7 @@ module.exports = {
   filterZonesByBand,
   intensity,
   fillOpacity,
+  heatColor,
   legendSteps,
   zonesToRects,
   visibleZones,

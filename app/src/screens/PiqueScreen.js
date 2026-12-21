@@ -216,13 +216,13 @@ export default function PiqueScreen({ myPos, spots, offlineRanges, share, onShar
         compactLayerButton
       />
       <View style={styles.legend} pointerEvents="none">
-        <Text style={styles.legendTitle}>{species ? 'Capturas' : 'Color = especie dominante'}</Text>
+        <Text style={styles.legendTitle}>{'Cantidad de capturas'}</Text>
         <View style={styles.legendRow}>
           <Text style={styles.legendText}>pocas</Text>
           {legendSteps(maxCatches || 1).map((s) => (
-            <View key={s.t} style={[styles.legendBox, { backgroundColor: legendColor, opacity: s.opacity + 0.15 }]} />
+            <View key={s.t} style={[styles.legendBox, { backgroundColor: s.color }]} />
           ))}
-          <Text style={styles.legendText}>muchas</Text>
+          <Text style={styles.legendText}>más pique</Text>
         </View>
       </View>
       {loading ? (

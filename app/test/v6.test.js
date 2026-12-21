@@ -143,10 +143,13 @@ test('zonesToRects: rectángulo de la celda, color y selección', () => {
   const v = P.visibleZones(P.parseZoneRows(ROWS), {});
   const r = P.zonesToRects(v, v[1].id);
   assert.deepStrictEqual([r[0].s, r[0].w, r[0].n, r[0].e], [-33.025, -71.64, -33.02, -71.635]);
-  assert.strictEqual(r[0].fill, 0.78); // la de más capturas
-  assert.ok(r[1].fill < r[0].fill);
+  // v0.8.3: mapa de calor por cantidad: la zona con más capturas es roja, las demás van hacia amarillo/azul
+  assert.strictEqual(r[0].color, '#D62828');
+  assert.notStrictEqual(r[1].color, '#D62828');
   assert.strictEqual(r[1].sel, true);
-  assert.strictEqual(r[0].color, '#1D4E89'); // jurel
+  assert.strictEqual(P.heatColor(0), '#2B6CB0');
+  assert.strictEqual(P.heatColor(0.5), '#F2C200');
+  assert.strictEqual(P.heatColor(1), '#D62828');
 });
 
 test('histogramBars: 24 barras escaladas y franja marcada', () => {
