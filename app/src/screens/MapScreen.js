@@ -41,7 +41,7 @@ export default function MapScreen({ myPos, catches, offlineRanges, onBack, onMen
     return () => clearTimeout(t);
   }, [focus]);
 
-  const me = useMemo(() => (pos ? { lat: pos.lat, lon: pos.lon, accuracy: pos.accuracy } : null), [pos]);
+  const me = useMemo(() => (pos ? { lat: pos.lat, lon: pos.lon, accuracy: pos.accuracy, heading: pos.heading, speed: pos.speed } : null), [pos]);
   const data = useMemo(() => catchMapData(catches || []), [catches]);
   let utm = null;
   if (pos) {

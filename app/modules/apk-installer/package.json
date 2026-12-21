@@ -1,0 +1,7 @@
+{
+  "name": "apk-installer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Abre el instalador de Android para una actualización descargada de Kayak Seguro (versión APK)",
+  "main": "index.js"
+}

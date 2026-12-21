@@ -61,7 +61,7 @@ function PointPicker({ visible, me, spots, offlineRanges, onPick, onClose }) {
 
 export default function SpotsScreen({ spots, myPos, loading, error, notLive, offlineRanges, onRefresh, onSaveHere, onNewAt, onEdit, onDelete, onGoAr, onShowMap, onBack }) {
   const [picking, setPicking] = useState(false);
-  const me = useMemo(() => (myPos ? { lat: myPos.lat, lon: myPos.lon, accuracy: myPos.accuracy } : null), [myPos]);
+  const me = useMemo(() => (myPos ? { lat: myPos.lat, lon: myPos.lon, accuracy: myPos.accuracy, heading: myPos.heading, speed: myPos.speed } : null), [myPos]);
   const list = useMemo(() => sortSpots(spots, me), [spots, me]);
   const stars = useMemo(() => spotsToStars(spots), [spots]);
   const win = useWindowDimensions();

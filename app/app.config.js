@@ -28,6 +28,7 @@ const PLAY_BLOCKED = [
   'android.permission.WRITE_CALL_LOG',
   'android.permission.PROCESS_OUTGOING_CALLS',
   'android.permission.ACCESS_BACKGROUND_LOCATION',
+  'android.permission.REQUEST_INSTALL_PACKAGES',
 ];
 // Ninguna variante los necesita: plantilla de Expo (ventana flotante, almacenamiento externo ≤ Android 12)
 // y expo-sensors (podómetro; la app sólo usa acelerómetro/brújula, que no piden permiso).
@@ -66,6 +67,10 @@ module.exports = ({ config }) => {
   const blockedBare = new Set([...blocked].map(bare));
   android.permissions = (android.permissions || []).filter((p) => !blockedBare.has(bare(p)));
   android.blockedPermissions = [...blocked];
+  // v0.8: la versión APK puede instalar sus propias actualizaciones (Play no lo permite: la tienda actualiza)
+  if (!isPlay && !android.permissions.includes('android.permission.REQUEST_INSTALL_PACKAGES')) {
+    android.permissions = [...android.permissions, 'android.permission.REQUEST_INSTALL_PACKAGES'];
+  }
 
   // Sin copia de seguridad en la nube de Android: la sesión de Supabase y los contactos de emergencia
   // quedan sólo en este teléfono.
@@ -99,6 +104,9 @@ module.exports = ({ config }) => {
       smsAuto: !isPlay,
       // Permiso "Permitir todo el tiempo". En Play: false → sólo el servicio en primer plano.
       backgroundLocation: !isPlay,
+      // v0.8: botón "Buscar actualización" (descarga el APK de GitHub). En Play la tienda actualiza sola.
+      selfUpdate: !isPlay,
+      updateRepo: 'djgad/kayak-seguro',
     },
   };
 };

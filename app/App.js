@@ -38,6 +38,7 @@ import { startCapsizeMonitor } from './src/capsize';
 import { listZones, rangesOfZones } from './src/tiles';
 import { addSosAlarmListener, startSosAlarm, stopSosAlarm } from './src/sosAlarm';
 import { sendEmergencySms } from './src/smsAlert';
+import { checkForUpdate, downloadAndInstall, selfUpdateEnabled, updateQuestion } from './src/updater';
 import { playZarpeMusic, useZarpeMusicPlaying } from './src/zarpeMusic';
 // v0.5
 import { cachedConditions, fetchConditions, quickPoint } from './src/conditions';
@@ -591,6 +592,30 @@ export default function App() {
     const iv = setInterval(() => refreshConditions(), 60000);
     return () => clearInterval(iv);
   }, [token, appActive, refreshConditions]);
+
+  // v0.8: al abrir la app (sin zarpe activo) revisa una vez si hay una versión nueva publicada en GitHub
+  const updateChecked = useRef(false);
+  useEffect(() => {
+    if (!token || !selfUpdateEnabled || updateChecked.current) return undefined;
+    const tm = setTimeout(() => {
+      if (tripRef.current) return; // en el mar no se interrumpe
+      updateChecked.current = true;
+      checkForUpdate()
+        .then((r) => {
+          if (!r.available || tripRef.current) return;
+          Alert.alert('Actualización disponible', updateQuestion(r.release), [
+            { text: 'Más tarde', style: 'cancel' },
+            {
+              text: 'Actualizar',
+              onPress: () =>
+                downloadAndInstall(r.release).catch((e) => Alert.alert('Actualización', `${e.message}\n\nTambién puedes actualizar desde Ajustes → Actualizaciones.`)),
+            },
+          ]);
+        })
+        .catch(() => {});
+    }, 8000);
+    return () => clearTimeout(tm);
+  }, [token]);
 
   // ¿Es administrador? (kayak_is_admin). Si falla, el menú no muestra el modo administrador.
   useEffect(() => {

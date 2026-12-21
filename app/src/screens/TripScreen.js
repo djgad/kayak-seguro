@@ -121,7 +121,7 @@ export default function TripScreen({
     return undefined;
   }, [mapFocus]);
 
-  const me = useMemo(() => (myPos ? { lat: myPos.lat, lon: myPos.lon, accuracy: myPos.accuracy } : null), [myPos]);
+  const me = useMemo(() => (myPos ? { lat: myPos.lat, lon: myPos.lon, accuracy: myPos.accuracy, heading: myPos.heading, speed: myPos.speed } : null), [myPos]);
   const lastPos = myPos || (trip.lastPosition && typeof trip.lastPosition.lat === 'number' ? trip.lastPosition : null);
   const utm = lastPos ? formatUTM(lastPos.lat, lastPos.lon) : null;
 

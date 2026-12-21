@@ -16,6 +16,8 @@ import { useKeepAwake } from 'expo-keep-awake';
 import Svg, { Circle, Line, Polygon } from 'react-native-svg';
 import { EdgeChevron, NavArrow, NAV_GREEN } from '../components/NavArrow';
 import { colors } from '../theme';
+import KayakMap from '../components/MapView';
+import { supabaseUrl } from '../data';
 import { getLastKnownPoint } from '../location';
 import { locationToPoint } from '../logic';
 import {
@@ -255,6 +257,7 @@ export default function ReturnHomeScreen({ trip, track, myPos, onBack, target: c
   const [perm, requestPerm] = useCameraPermissions();
   const [camError, setCamError] = useState(null);
   const [area, setArea] = useState(null); // { w, h } del área bajo la barra superior
+  const [miniBig, setMiniBig] = useState(false); // v0.8: mapa en miniatura agrandado
   const camOk = !!(perm && perm.granted) && !camError;
   const win = useWindowDimensions();
   const view = arViewForLayout(area ? area.w : win.width, area ? area.h : win.height);
@@ -404,6 +407,41 @@ export default function ReturnHomeScreen({ trip, track, myPos, onBack, target: c
           {camError ? <Text style={styles.hint}>Cámara no disponible: navegación sólo con flecha</Text> : null}
         </View>
 
+        {/* v0.8: mapa en miniatura flotante (se agranda / achica) con tu posición como barco */}
+        {pos && area ? (
+          <View
+            style={[
+              styles.mini,
+              miniBig
+                ? land
+                  ? { left: 10, top: 10, width: Math.max(220, area.w - SIDE_W - 36), height: area.h - 20 }
+                  : { left: 10, right: 10, top: 96, height: Math.round(area.h * 0.45) }
+                : land
+                  ? { left: 10, top: 74, width: 150, height: 150 }
+                  : { right: 10, top: 110, width: 140, height: 140 },
+            ]}
+          >
+            <KayakMap
+              me={{ lat: pos.lat, lon: pos.lon, accuracy: pos.accuracy, heading: isNum(head.deg) ? head.deg : null, speed: null }}
+              track={track || []}
+              follow
+              baseUrl={supabaseUrl}
+              spots={target ? [{ id: 'ar-target', lat: target.lat, lon: target.lon, name: targetName }] : []}
+              showLayerButton={miniBig}
+              compactLayerButton
+            />
+            <Pressable
+              onPress={() => setMiniBig((v) => !v)}
+              style={styles.miniBtn}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={miniBig ? 'Achicar el mapa' : 'Agrandar el mapa'}
+            >
+              <Text style={styles.miniBtnText}>{miniBig ? '⤡' : '⤢'}</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
         {/* Flecha + panel abajo */}
         <View style={[styles.bottomArea, land ? styles.sideArea : styles.bottomFull]} pointerEvents="none">
           {guide && guide.hasHeading && isNum(rel) ? (
@@ -462,6 +500,9 @@ export default function ReturnHomeScreen({ trip, track, myPos, onBack, target: c
 const PANEL = 'rgba(7,26,51,0.78)';
 const SIDE_W = 300; // ancho del panel de navegación con el teléfono horizontal
 const styles = StyleSheet.create({
+  mini: { position: 'absolute', borderRadius: 14, overflow: 'hidden', borderWidth: 2, borderColor: 'rgba(255,255,255,0.85)', backgroundColor: '#cfe0ef', elevation: 8, zIndex: 20 },
+  miniBtn: { position: 'absolute', right: 6, top: 6, width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(7,26,51,0.85)', alignItems: 'center', justifyContent: 'center' },
+  miniBtnText: { color: '#fff', fontSize: 20, fontWeight: '800' },
   root: { flex: 1, backgroundColor: '#000' },
   top: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.navy, paddingHorizontal: 12, minHeight: 48 },
   backBtn: { minHeight: 44, justifyContent: 'center', paddingRight: 12 },

@@ -49,7 +49,7 @@ export default function PiqueScreen({ myPos, spots, offlineRanges, share, onShar
   const centered = useRef(false);
   const mapRef = useRef(null);
 
-  const me = useMemo(() => (myPos ? { lat: myPos.lat, lon: myPos.lon, accuracy: myPos.accuracy } : null), [myPos]);
+  const me = useMemo(() => (myPos ? { lat: myPos.lat, lon: myPos.lon, accuracy: myPos.accuracy, heading: myPos.heading, speed: myPos.speed } : null), [myPos]);
 
   useEffect(() => () => clearTimeout(timer.current), []);
   useEffect(() => {

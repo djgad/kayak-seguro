@@ -19,12 +19,15 @@ const MAP_CSS = `
   html, body, #map { height: 100%; margin: 0; padding: 0; background: #cfe0ef; }
   #offline { display: none; position: absolute; inset: 0; align-items: center; justify-content: center;
     font: 700 18px sans-serif; color: #0B2545; text-align: center; padding: 24px; }
-  .me { width: 26px; height: 26px; border-radius: 50%; background: #FF8A00; border: 4px solid #fff;
-    box-shadow: 0 0 0 3px #0B2545; box-sizing: border-box; }
+  .me { width: 34px; height: 34px; transition: transform .4s linear; filter: drop-shadow(0 1px 2px rgba(0,0,0,.55)); }
+  .me svg { width: 34px; height: 34px; display: block; }
   .k { width: 20px; height: 20px; border-radius: 50%; border: 3px solid #fff; box-sizing: border-box;
     box-shadow: 0 0 0 2px #0B2545; }
   .k-active { background: #157A3A; } .k-returning { background: #1D4E89; }
   .k-alarm { background: #F4A100; } .k-emergency { background: #C1121F; animation: pulse 1s infinite; }
+  .kb { width: 24px; height: 24px; filter: drop-shadow(0 1px 1px rgba(0,0,0,.5)); border-radius: 50%; }
+  .kb svg { width: 24px; height: 24px; display: block; }
+  .kb-em { animation: pulse 1s infinite; }
   @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(193,18,31,.9); } 70% { box-shadow: 0 0 0 22px rgba(193,18,31,0); }
     100% { box-shadow: 0 0 0 0 rgba(193,18,31,0); } }
   .leaflet-tooltip.lbl { font: 700 13px sans-serif; color: #0B2545; padding: 2px 6px; }
@@ -130,7 +133,8 @@ const MAP_SCRIPT = `(function () {
   map.on('click', function () { post({ type: 'mapTap' }); });
   var zoneLayer = L.layerGroup().addTo(map);
   var spotLayer = L.layerGroup().addTo(map);
-  var meMarker = null, accCircle = null;
+  var meMarker = null, accCircle = null, lastHd = null;
+  var BOAT_SVG = '<svg viewBox="0 0 34 34"><path d="M17 2 C22 8 24 14 24 21 L24 29 Q24 32 21 32 L13 32 Q10 32 10 29 L10 21 C10 14 12 8 17 2 Z" fill="#FF8A00" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/><path d="M17 7 C19.5 11 20.5 15 20.5 20 L13.5 20 C13.5 15 14.5 11 17 7 Z" fill="#0B2545" opacity=".85"/><rect x="13" y="23" width="8" height="5" rx="1.5" fill="#fff" opacity=".9"/></svg>';
   var track = L.polyline([], { color: '#FF8A00', weight: 5, opacity: 0.9 }).addTo(map);
   var others = {};
   var follow = true, firstFix = true, programmatic = false;
@@ -150,9 +154,14 @@ const MAP_SCRIPT = `(function () {
     if (!me || typeof me.lat !== 'number') return;
     var ll = [me.lat, me.lon];
     if (!meMarker) {
-      meMarker = L.marker(ll, { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [26, 26], iconAnchor: [13, 13] }), zIndexOffset: 1000 }).addTo(map);
-      meMarker.bindTooltip('Yo', { permanent: true, direction: 'top', offset: [0, -14], className: 'lbl' });
+      // v0.8: tu posición es un barco (vista desde arriba) que apunta hacia tu rumbo
+      meMarker = L.marker(ll, { icon: L.divIcon({ className: '', html: '<div class="me" id="meBoat">' + BOAT_SVG + '</div>', iconSize: [34, 34], iconAnchor: [17, 17] }), zIndexOffset: 1000 }).addTo(map);
+      meMarker.bindTooltip('Yo', { permanent: true, direction: 'top', offset: [0, -18], className: 'lbl' });
     } else meMarker.setLatLng(ll);
+    var hd = typeof me.heading === 'number' && me.heading >= 0 && (me.speed == null || me.speed > 0.3) ? me.heading : (typeof me.lastHeading === 'number' ? me.lastHeading : null);
+    if (hd !== null) { lastHd = hd; }
+    var el = document.getElementById('meBoat');
+    if (el && lastHd !== null) el.style.transform = 'rotate(' + Math.round(lastHd) + 'deg)';
     if (typeof me.accuracy === 'number') {
       if (!accCircle) accCircle = L.circle(ll, { radius: me.accuracy, color: '#FF8A00', weight: 1, fillOpacity: 0.12 }).addTo(map);
       else { accCircle.setLatLng(ll); accCircle.setRadius(me.accuracy); }
@@ -167,7 +176,8 @@ const MAP_SCRIPT = `(function () {
       if (typeof k.lat !== 'number') return;
       var id = String(k.userId); seen[id] = true;
       var st = ['active', 'returning', 'alarm', 'emergency'].indexOf(k.status) >= 0 ? k.status : 'active';
-      var icon = L.divIcon({ className: '', html: '<div class="k k-' + st + '"></div>', iconSize: [20, 20], iconAnchor: [10, 10] });
+      var col = { active: '#157A3A', returning: '#1D4E89', alarm: '#F4A100', emergency: '#C1121F' }[st];
+      var icon = L.divIcon({ className: '', html: '<div class="kb' + (st === 'emergency' ? ' kb-em' : '') + '">' + BOAT_SVG.replace('#FF8A00', col) + '</div>', iconSize: [24, 24], iconAnchor: [12, 12] });
       var label = esc(k.name || 'Kayakista') + (st === 'emergency' ? ' ⚠' : '');
       var o = others[id];
       if (!o) {

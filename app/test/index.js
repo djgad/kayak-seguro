@@ -11,3 +11,4 @@ require('./nav.test.js');
 require('./v7.test.js');
 require('./v6b.test.js');
 require('./v9.test.js');
+require('./v8.test.js');

@@ -13,6 +13,7 @@ import ShareCatchesRow from '../components/ShareCatchesRow';
 import { getContactsCache, getThemePref, getUser, setThemePref } from '../storage';
 import { getSmsStatus, prepareSmsAlerts, sendTestSms, setSmsEnabled, smsErrorText } from '../smsAlert';
 import ZarpeMusicRow from '../components/ZarpeMusicRow';
+import UpdateCard from '../components/UpdateCard';
 
 const PRIVACY_URL = 'https://djgad.github.io/kayak-seguro/privacy-policy.html';
 
@@ -286,6 +287,8 @@ export default function SettingsScreen({ onBack, loggedIn, share, onShareChange,
           <Text style={styles.label}>Sonido</Text>
           <ZarpeMusicRow />
         </Card>
+
+        <UpdateCard />
 
         <Card>
           <Text style={styles.label}>Privacidad y cuenta</Text>
