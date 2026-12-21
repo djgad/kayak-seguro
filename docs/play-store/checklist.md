@@ -6,7 +6,9 @@ Lo que ya está listo en el repositorio está marcado ✅. Lo que tienes que hac
 - ✅ Dos variantes: `KS_DIST=github` (APK con SMS automático) y `KS_DIST=play` (sin `SEND_SMS` ni ubicación en segundo plano) — `app/app.config.js`.
 - ✅ Flujo `AAB Google Play` (`.github/workflows/android-play.yml`): compila el `.aab` firmado y lo deja como artefacto.
 - ✅ Sólo HTTPS, sin copia de seguridad de Android (`allowBackup=false`), permisos innecesarios bloqueados.
-- ✅ Migraciones nuevas (sin aplicar): `0007_delete_account.sql`, `0008_security_hardening.sql`, `0009_chat_moderation.sql`.
+- ✅ Migraciones aplicadas en Supabase (21 dic 2026): `0005` a `0011` salvo `0006` (correo con Resend).
+- ✅ Alertas automáticas gratis por Telegram (servidor) + SMS automático desde el teléfono (sólo APK de GitHub).
+- ✅ Prueba de 15 días y pantalla de suscripción en **modo prueba** (falta Google Play Billing, ver punto 8).
 - ✅ Páginas públicas en `/docs`: política de privacidad, eliminar cuenta, normas del chat.
 - ✅ Textos para Play: `store-listing.md`, `data-safety.md`, `permissions.md`.
 
@@ -38,13 +40,13 @@ base64 -w0 upload-keystore.jks > upload-keystore.b64     # en macOS: base64 -i u
 - ☐ Nota: la app de Play y el APK de GitHub quedan firmados distinto → **no se actualizan entre sí**. Quien tenga el APK debe desinstalarlo antes de instalar desde Play.
 
 ## 4. Supabase (antes de subir la primera versión)
-- ☐ Aplicar en orden `0005`, `0006` (si aún no están), `0007`, `0008`, `0009` (Supabase → SQL Editor, o `supabase db push`). Probar primero con una cuenta de prueba: crear zarpe, terminarlo, *Eliminar mi cuenta*.
+- ✅ Migraciones aplicadas. ☐ Probar con una cuenta de prueba: crear zarpe, terminarlo, *Eliminar mi cuenta*.
 - ☐ Auth → Settings: activar **Leaked password protection** y longitud mínima 8; dejar **confirmación de correo** activada.
 - ☐ Auth → URL Configuration: revisar que no haya *Redirect URLs* con comodines amplios.
 - ☐ La cuenta de administrador de ejemplo **no** debe tener una contraseña publicada en el repositorio ni en la ficha. Para los revisores de Google crear una cuenta **normal** de prueba.
 
 ## 5. GitHub Pages (URL de la política de privacidad y de eliminación de cuenta)
-- ☐ Repo → Settings → Pages → *Deploy from a branch* → rama `main`, carpeta **`/docs`** → Save.
+- ✅ Repo → Settings → Pages → rama `main`, carpeta **`/docs`** (activado el 21 dic 2026).
 - ☐ Comprobar que abren (puede tardar unos minutos):
   - https://djgad.github.io/kayak-seguro/privacy-policy.html
   - https://djgad.github.io/kayak-seguro/delete-account.html
@@ -71,3 +73,18 @@ base64 -w0 upload-keystore.jks > upload-keystore.b64     # en macOS: base64 -i u
 - ☐ Cada versión nueva: subir `version` en `app/app.json` y correr el flujo con un `version_code` mayor.
 - ☐ Revisar los reportes del chat (tabla `chat_reports` en Supabase) al menos una vez por semana.
 - ☐ Mantener la política de privacidad al día si se agregan funciones (login con Google, analíticas, etc.).
+
+
+## 8. Pendientes para la versión de Play (después de compartir el APK)
+- ☐ **Ubicación en segundo plano**: en Play Console → Contenido de la app → Permisos de ubicación, declarar el uso
+  ("seguridad del pescador durante el zarpe: registra la ruta y avisa a sus contactos si no vuelve") y subir un video
+  corto (30–60 s) que muestre: marcar zarpe → aviso fijo de "registrando tu ruta" → pantalla apagada → alerta.
+- ☐ **SMS automático**: la variante `play` no lo incluye. Si se quiere en Play, pedir la excepción
+  *Alertas de seguridad física / emergencia* del permiso SMS (Google la revisa y puede rechazarla). Telegram cubre
+  la alerta automática sin ese permiso.
+- ☐ **Suscripción $5.000/mes**: crear el producto de suscripción en Play Console (Monetizar → Suscripciones), luego
+  integrar Google Play Billing en la app y verificar el recibo en una Edge Function que escriba en
+  `public.subscriptions` (source `google_play`). Mientras tanto el administrador activa suscripciones a mano
+  (Modo administrador → Suscripciones).
+- ☐ **Cuenta personal nueva**: prueba cerrada con al menos 12 testers durante 14 días antes de poder publicar.
+- ☐ Completar `[nombre del responsable]` y `[correo de contacto]` en `docs/*.html`.
