@@ -164,6 +164,15 @@ export async function getTutorialDone() {
 export async function setTutorialDone() {
   await AsyncStorage.setItem(K.tutorialDone, '1');
 }
+// v0.9.3: el tutorial se recuerda por cuenta (no por teléfono)
+export async function getTutorialDoneFor(uid) {
+  if (!uid) return false;
+  return (await AsyncStorage.getItem(`${K.tutorialDone}.${uid}`)) === '1';
+}
+export async function setTutorialDoneFor(uid) {
+  if (!uid) return;
+  await AsyncStorage.setItem(`${K.tutorialDone}.${uid}`, '1');
+}
 // null = nunca se guardó (primera vez en este teléfono: se marcan en silencio)
 export const getCelebrated = (uid) => getJSON(K.celebrated + (uid || 'anon'), null);
 export const setCelebrated = (uid, ids) => setJSON(K.celebrated + (uid || 'anon'), ids || []);

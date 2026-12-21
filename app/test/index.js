@@ -13,4 +13,5 @@ require('./v6b.test.js');
 require('./v9.test.js');
 require('./v8.test.js');
 require('./v92.test.js');
+require('./v93.test.js');
 require('./hooks.test.js');

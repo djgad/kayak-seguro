@@ -152,6 +152,28 @@ export const auth = {
       return null;
     }
   },
+  // v0.9.3: "ya vio el tutorial" se guarda en la cuenta (metadatos del usuario en Supabase Auth), así una cuenta
+  // nueva lo ve aunque use un teléfono donde otra cuenta ya lo vio. null = no se pudo saber (sin sesión).
+  async tutorialSeen() {
+    if (!supabase) return null;
+    try {
+      const { data } = await supabase.auth.getSession();
+      const u = data && data.session && data.session.user;
+      if (!u) return null;
+      return !!(u.user_metadata && u.user_metadata.tutorial_done);
+    } catch {
+      return null;
+    }
+  },
+  async markTutorialSeen() {
+    if (!supabase) return false;
+    try {
+      const { error } = await supabase.auth.updateUser({ data: { tutorial_done: true } });
+      return !error;
+    } catch {
+      return false;
+    }
+  },
   onChange(fn) {
     if (!supabase) return () => {};
     const { data } = supabase.auth.onAuthStateChange((event, session) => fn(event, session));

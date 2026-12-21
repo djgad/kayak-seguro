@@ -117,8 +117,8 @@ function GoogleButtonPlaceholder() {
       variant="outline"
       onPress={() =>
         Alert.alert(
-          'Ingreso con Google no activado',
-          'Para usar "Continuar con Google" hay que crear un cliente OAuth en Google Cloud (Android y Web), poner sus IDs en app.json (extra.googleAndroidClientId y extra.googleWebClientId), activar el proveedor Google en Supabase (Authentication → Sign In / Providers) con esos IDs y usar el APK (no funciona en Expo Go). Mientras tanto usa correo y contraseña.',
+          'Ingreso con Google',
+          'Muy pronto podrás entrar con tu cuenta de Google. Por ahora usa tu correo y contraseña.',
         )
       }
     />

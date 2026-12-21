@@ -68,7 +68,7 @@ function Glow({ hole }) {
   );
 }
 
-function Overlay({ step, index, total, hole, screen, ready, onNext, onBack, onSkip, insets }) {
+function Overlay({ step, index, total, hole, screen, ready, onNext, onBack, onSkip, insets, canSkip = true }) {
   const [cardH, setCardH] = useState(220);
   // v0.9: en horizontal la tarjeta es más angosta y va al costado del recuadro cuando cabe
   const pos = cardLayout(hole, cardH, screen, insets);
@@ -101,9 +101,11 @@ function Overlay({ step, index, total, hole, screen, ready, onNext, onBack, onSk
           <Text style={styles.counter}>
             Paso {index + 1} de {total}
           </Text>
-          <Pressable onPress={onSkip} hitSlop={10} style={styles.skip} accessibilityRole="button" accessibilityLabel="Saltar tutorial">
-            <Text style={styles.skipText}>Saltar</Text>
-          </Pressable>
+          {canSkip ? (
+            <Pressable onPress={onSkip} hitSlop={10} style={styles.skip} accessibilityRole="button" accessibilityLabel="Saltar tutorial">
+              <Text style={styles.skipText}>Saltar</Text>
+            </Pressable>
+          ) : null}
         </View>
         <ScrollView style={styles.cardBody} contentContainerStyle={{ flexGrow: 0 }} bounces={false}>
           <Text style={styles.title}>{step.title}</Text>
@@ -140,6 +142,9 @@ const TutorialProvider = forwardRef(function TutorialProvider({ children, onStep
   const targets = useRef(new Map());
   const rootRef = useRef(null);
   const [active, setActive] = useState(false);
+  // v0.9.3: la primera vez de cada cuenta el tutorial es obligatorio (sin "Saltar"; el botón Atrás del teléfono
+  // vuelve un paso en vez de cerrarlo)
+  const [required, setRequired] = useState(false);
   const [index, setIndex] = useState(0);
   const [hole, setHole] = useState(null);
   const [ready, setReady] = useState(false);
@@ -157,13 +162,15 @@ const TutorialProvider = forwardRef(function TutorialProvider({ children, onStep
     };
   }, []);
 
-  const stop = useCallback(() => {
+  // completed: true si llegó al último paso; false si lo saltó o lo cerró
+  const stop = useCallback((completed = false) => {
     setActive(false);
     setHole(null);
-    if (cbs.current.onFinish) cbs.current.onFinish();
+    if (cbs.current.onFinish) cbs.current.onFinish({ completed: completed === true });
   }, []);
 
-  const start = useCallback(() => {
+  const start = useCallback((opts) => {
+    setRequired(!!(opts && opts.required));
     setIndex(0);
     setHole(null);
     setReady(false);
@@ -175,11 +182,12 @@ const TutorialProvider = forwardRef(function TutorialProvider({ children, onStep
   useEffect(() => {
     if (!active) return undefined;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      stop();
+      if (required) setIndex((i) => Math.max(0, i - 1));
+      else stop(false);
       return true;
     });
     return () => sub.remove();
-  }, [active, stop]);
+  }, [active, stop, required]);
 
   useEffect(() => {
     if (!active) return undefined;
@@ -242,8 +250,9 @@ const TutorialProvider = forwardRef(function TutorialProvider({ children, onStep
             ready={ready}
             insets={insets}
             onBack={() => setIndex((i) => Math.max(0, i - 1))}
-            onNext={() => (index >= steps.length - 1 ? stop() : setIndex((i) => i + 1))}
-            onSkip={stop}
+            onNext={() => (index >= steps.length - 1 ? stop(true) : setIndex((i) => i + 1))}
+            onSkip={() => stop(false)}
+            canSkip={!required}
           />
         ) : null}
       </View>

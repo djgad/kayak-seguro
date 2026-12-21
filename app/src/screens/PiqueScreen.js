@@ -115,7 +115,7 @@ export default function PiqueScreen({ myPos, spots, offlineRanges, share, onShar
   const histW = Math.max(200, Math.min(360, (layout.landscape ? layout.side - 24 : win.width - 44)));
 
   let status = null;
-  if (notLive) status = `🔜 ${NOT_LIVE_TEXT} (falta activar el mapa de pique en el servidor). El resto de la app funciona normal.`;
+  if (notLive) status = `🔜 ${NOT_LIVE_TEXT} El resto de la app funciona normal.`;
   else if (error) status = `⚠️ ${error}`;
   else if (!loading && query && !shown.length)
     status = zones.length ? 'No hay zonas con ese filtro en esta área.' : `Aún no hay zonas con capturas en esta área (últimos ${days} días). Prueba con 90 días o aleja el mapa.`;

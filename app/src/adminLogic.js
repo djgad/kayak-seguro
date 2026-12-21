@@ -92,6 +92,19 @@ function groupBySection(items) {
   return out;
 }
 
+// v0.9.3: perfiles. Lo técnico/interno de la app sólo lo ve quien entró como administrador.
+// Tarjetas de Configuración: server (dirección y "Probar conexión"), outbox (modo de prueba y registro de WhatsApp),
+// y en Mapas sin conexión el aviso técnico de proveedores de mapas (offlineNote).
+const ADMIN_ONLY = new Set(['server', 'outbox', 'offlineNote']);
+const SETTINGS_CARDS = ['server', 'privacy', 'sms', 'outbox', 'theme', 'sound', 'updates', 'account'];
+const LOGGED_IN_ONLY = new Set(['privacy', 'outbox']);
+function canSee(id, { isAdmin = false } = {}) {
+  return !ADMIN_ONLY.has(id) || isAdmin === true;
+}
+function settingsCards({ isAdmin = false, loggedIn = false } = {}) {
+  return SETTINGS_CARDS.filter((id) => canSee(id, { isAdmin }) && (loggedIn || !LOGGED_IN_ONLY.has(id)));
+}
+
 function parseIsAdmin(r) {
   const v = Array.isArray(r) ? r[0] : r;
   if (v === true || v === 'true') return true;
@@ -100,6 +113,9 @@ function parseIsAdmin(r) {
 }
 
 module.exports = {
+  canSee,
+  settingsCards,
+  ADMIN_ONLY,
   STATUS_CHIP,
   statusChip,
   parseAdminLive,

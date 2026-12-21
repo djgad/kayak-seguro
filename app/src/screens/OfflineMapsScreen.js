@@ -13,7 +13,7 @@ import { currentMapPrefs, updateMapPrefs } from '../mapPrefs';
 
 const RADII = [3, 5, 10];
 
-export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack }) {
+export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack, isAdmin = false }) {
   const mapRef = useRef(null);
   const [gps, setGps] = useState(myPos ? { lat: myPos.lat, lon: myPos.lon } : null);
   const [gpsError, setGpsError] = useState(null);
@@ -136,10 +136,10 @@ export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack
         </View>
       </View>
       <ScrollView style={land ? { width: Math.round(win.width * 0.55), flexGrow: 0 } : styles.flex} contentContainerStyle={styles.body}>
-        <Banner
+        {isAdmin ? <Banner
           tone="warn"
-          text="Prueba de concepto: los servidores públicos de OpenStreetMap, Esri y OpenTopoMap no permiten descargas masivas para una app publicada. Úsalo sólo para probar; la versión final necesita un proveedor de teselas que permita uso sin conexión."
-        />
+          text="Sólo administrador · Prueba de concepto: los servidores públicos de OpenStreetMap, Esri y OpenTopoMap no permiten descargas masivas para una app publicada. Úsalo sólo para probar; la versión final necesita un proveedor de teselas que permita uso sin conexión."
+        /> : null}
         <Card>
           <Text style={styles.label}>Centro de la zona</Text>
           <View style={styles.row}>

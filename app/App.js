@@ -70,6 +70,7 @@ import CatchForm from './src/components/CatchForm';
 import TopBar from './src/components/TopBar';
 import Drawer from './src/components/Drawer';
 import TutorialProvider from './src/components/Tutorial';
+import { needsTutorial } from './src/tutorialLogic';
 import Celebration from './src/components/Celebration';
 import ChatScreen from './src/screens/ChatScreen';
 import GameScreen from './src/screens/GameScreen';
@@ -822,23 +823,37 @@ export default function App() {
     };
   }, [game, catchesReady, userId]);
 
-  // Tutorial: una vez después del primer ingreso (desde el panel)
+  // Tutorial: obligatorio la primera vez que entra cada cuenta (v0.9.3: se recuerda por cuenta, no por teléfono)
+  const tutorialUid = token && user ? user.id : null;
   useEffect(() => {
-    if (booting || !token || screen !== 'dashboard') return undefined;
+    if (booting || !token || !tutorialUid || screen !== 'dashboard') return undefined;
     let alive = true;
-    const t = setTimeout(() => {
-      storage
-        .getTutorialDone()
-        .then((done) => {
-          if (!done && alive && screenRef.current === 'dashboard' && tutorialRef.current) tutorialRef.current.start();
-        })
-        .catch(() => {});
+    const t = setTimeout(async () => {
+      try {
+        const [accountSeen, localSeen] = await Promise.all([
+          auth.tutorialSeen().catch(() => null),
+          storage.getTutorialDoneFor(tutorialUid).catch(() => false),
+        ]);
+        if (localSeen && accountSeen === false) auth.markTutorialSeen().catch(() => {}); // lo terminó sin internet
+        if (!needsTutorial({ accountSeen, localSeen })) return;
+        if (alive && screenRef.current === 'dashboard' && tutorialRef.current && !tutorialRef.current.isActive()) {
+          tutorialRef.current.start({ required: true });
+        }
+      } catch {}
     }, 1500);
     return () => {
       alive = false;
       clearTimeout(t);
     };
-  }, [booting, token, screen]);
+  }, [booting, token, tutorialUid, screen]);
+
+  // Al terminarlo queda marcado para esta cuenta (en Supabase y en el teléfono). El obligatorio no tiene "Saltar":
+  // sólo termina llegando al último paso; si se cierra la app a medias, se vuelve a mostrar.
+  const onTutorialFinish = () => {
+    if (!tutorialUid) return;
+    storage.setTutorialDoneFor(tutorialUid).catch(() => {});
+    auth.markTutorialSeen().catch(() => {});
+  };
 
   // Aviso "+N XP" tras guardar una captura sin medalla nueva
   useEffect(() => {
@@ -1586,13 +1601,13 @@ export default function App() {
   } else if (!isConfigured) {
     content = <SetupScreen />;
   } else if (screen === 'settings') {
-    content = <SettingsScreen onBack={() => setScreen(token ? settingsReturn : 'login')} loggedIn={!!token} share={share} onShareChange={onShareChange} onAccountDeleted={() => logoutLocal({ remote: false })} />;
+    content = <SettingsScreen onBack={() => setScreen(token ? settingsReturn : 'login')} loggedIn={!!token} share={share} onShareChange={onShareChange} onAccountDeleted={() => logoutLocal({ remote: false })} isAdmin={!!token && isAdmin} />;
   } else if (!token) {
     content = <LoginScreen onLoggedIn={onLoggedIn} onOpenSettings={() => openSettings('login')} />;
   } else if (screen === 'contacts') {
     content = <ContactsScreen contacts={contacts} onBack={() => setScreen('dashboard')} onSaved={setContacts} />;
   } else if (screen === 'offline') {
-    content = <OfflineMapsScreen myPos={myPos} zones={zones} onZonesChanged={reloadZones} onBack={closeSub} />;
+    content = <OfflineMapsScreen myPos={myPos} zones={zones} onZonesChanged={reloadZones} onBack={closeSub} isAdmin={isAdmin} />;
   } else if (screen === 'logbook') {
     content = (
       <LogbookScreen
@@ -1800,7 +1815,7 @@ export default function App() {
   return (
     <View style={styles.root}>
       <StatusBar style="light" />
-      <TutorialProvider ref={tutorialRef} onStepScreen={onTutorialStep} onFinish={() => storage.setTutorialDone().catch(() => {})} insets={{ top: 0, bottom: 16 }}>
+      <TutorialProvider ref={tutorialRef} onStepScreen={onTutorialStep} onFinish={onTutorialFinish} insets={{ top: 0, bottom: 16 }}>
         {showTopBar ? (
           <TopBar
             onMenu={() => setDrawerOpen(true)}

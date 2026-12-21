@@ -216,7 +216,16 @@ function cardLayout(hole, cardH, screen, insets = { top: 0, bottom: 0 }, margin 
   return { left, top: pos.top, width, placement: pos.placement };
 }
 
+// v0.9.3: el tutorial es obligatorio la primera vez que entra CADA cuenta.
+// accountSeen: lo que dice la cuenta en Supabase (true/false, o null si no se pudo leer); localSeen: marca de esta
+// cuenta en este teléfono (por si se terminó sin internet).
+function needsTutorial({ accountSeen = null, localSeen = false } = {}) {
+  if (accountSeen === true || localSeen === true) return false;
+  return true;
+}
+
 module.exports = {
+  needsTutorial,
   TUTORIAL_STEPS,
   resolveStepTarget,
   holeRect,

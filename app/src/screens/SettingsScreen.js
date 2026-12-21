@@ -7,6 +7,7 @@ import { BigButton, Card, Header } from '../components/ui';
 import { colors, sizes, themeInfo } from '../theme';
 import { THEME_LABELS, THEME_PREFS, resolveScheme } from '../themeLogic';
 import { api, supabaseUrl, testConnection } from '../data';
+import { settingsCards } from '../adminLogic';
 import { OUTBOX_KIND_ES, OUTBOX_STATUS_ES } from '../supabaseLogic';
 import { formatClockDay, formatPhone } from '../logic';
 import ShareCatchesRow from '../components/ShareCatchesRow';
@@ -67,7 +68,9 @@ function ThemeRow() {
   );
 }
 
-export default function SettingsScreen({ onBack, loggedIn, share, onShareChange, onAccountDeleted }) {
+export default function SettingsScreen({ onBack, loggedIn, share, onShareChange, onAccountDeleted, isAdmin = false }) {
+  // v0.9.3: lo técnico (servidor, registro de WhatsApp) sólo para quien entró como administrador
+  const cards = new Set(settingsCards({ isAdmin, loggedIn }));
   // v0.7 (Play Store): eliminar la cuenta desde la app
   const [deleting, setDeleting] = useState(false);
   const confirmDelete = () =>
@@ -185,8 +188,9 @@ export default function SettingsScreen({ onBack, loggedIn, share, onShareChange,
     <View style={styles.root}>
       <Header title="Configuración" onBack={onBack} />
       <ScrollView contentContainerStyle={styles.body}>
+        {cards.has('server') ? (
         <Card>
-          <Text style={styles.label}>Servidor (Supabase)</Text>
+          <Text style={styles.label}>Servidor (Supabase) · sólo administrador</Text>
           <Text style={styles.value} selectable>{supabaseUrl || '— sin configurar —'}</Text>
           <Text style={styles.p}>La app guarda tus zarpes en la nube: no necesitas un PC encendido. La dirección viene incluida en la app.</Text>
           <BigButton title="Probar conexión" variant="secondary" onPress={test} loading={testing} />
@@ -196,6 +200,7 @@ export default function SettingsScreen({ onBack, loggedIn, share, onShareChange,
             </Text>
           ) : null}
         </Card>
+        ) : null}
 
         {loggedIn ? (
           <Card>
@@ -249,9 +254,9 @@ export default function SettingsScreen({ onBack, loggedIn, share, onShareChange,
           {smsResult ? <Text style={[styles.result, { color: smsResult.ok ? colors.green : colors.red }]}>{smsResult.text}</Text> : null}
         </Card>
 
-        {loggedIn ? (
+        {cards.has('outbox') ? (
           <Card>
-            <Text style={styles.label}>Avisos por WhatsApp</Text>
+            <Text style={styles.label}>Avisos por WhatsApp · sólo administrador</Text>
             <Text style={styles.p}>
               {simulated
                 ? 'Modo de prueba: los WhatsApp a tus contactos NO se envían de verdad; quedan registrados abajo. Usa también "Avisar por WhatsApp" en el zarpe como respaldo manual.'
