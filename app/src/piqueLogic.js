@@ -265,6 +265,99 @@ function zonesToRects(zones, selectedId) {
   });
 }
 
+// v0.9.2: zonas como manchas difusas tipo cardumen (en vez de cuadrados).
+// La forma sale sólo del id de la celda (semilla fija): no depende de dónde fue cada captura, así que no delata
+// puntos exactos; la mancha queda centrada en el centro de la celda de ~500 m, igual que antes el cuadrado.
+// Cada mancha = una mancha principal y 2–4 manchitas alrededor; cada una en 4 capas (borde suave → centro).
+const BLOB_LAYERS = [
+  { scale: 1.0, k: 0.22 },
+  { scale: 0.8, k: 0.4 },
+  { scale: 0.6, k: 0.65 },
+  { scale: 0.4, k: 0.95 },
+];
+const BLOB_POINTS = 28;
+const M_PER_DEG_LAT = 111320;
+
+function hashSeed(str) {
+  let h = 2166136261;
+  for (const ch of String(str || '')) {
+    h ^= ch.charCodeAt(0);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+function rng(seed) {
+  let a = seed || 1;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Contorno irregular: radio base con 3 ondas suaves de fase al azar (siempre > 0,6 del radio)
+function blobOutline(lat, lon, radiusM, rand, n = BLOB_POINTS) {
+  const waves = [2, 3, 5].map((f, i) => ({ f, a: [0.16, 0.1, 0.06][i] * (0.6 + rand() * 0.8), p: rand() * Math.PI * 2 }));
+  const stretch = 1 + rand() * 0.35; // un poco alargada, como un cardumen
+  const rot = rand() * Math.PI;
+  const cosLat = Math.cos((lat * Math.PI) / 180) || 1;
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const t = (i / n) * Math.PI * 2;
+    let r = 1;
+    for (const w of waves) r += w.a * Math.sin(w.f * t + w.p);
+    r = Math.max(0.6, r) * radiusM;
+    let x = Math.cos(t) * r * stretch;
+    let y = Math.sin(t) * r;
+    const xr = x * Math.cos(rot) - y * Math.sin(rot);
+    const yr = x * Math.sin(rot) + y * Math.cos(rot);
+    pts.push([round(lat + yr / M_PER_DEG_LAT, 6), round(lon + xr / (M_PER_DEG_LAT * cosLat), 6)]);
+  }
+  return pts;
+}
+
+// Una zona -> partes [{ layers: [{ pts, fill }] }] con la semilla de la celda
+function zoneBlob(z, fillMax = HEAT_FILL) {
+  const lat = num(z && z.lat);
+  const lon = num(z && z.lon);
+  if (lat === null || lon === null) return [];
+  const rand = rng(hashSeed(z.cell || `${lat.toFixed(4)},${lon.toFixed(4)}`));
+  const half = HALF_CELL * M_PER_DEG_LAT; // ~278 m
+  const parts = [{ dLat: 0, dLon: 0, r: half * (0.82 + rand() * 0.14) }];
+  const extra = 2 + Math.floor(rand() * 3);
+  for (let i = 0; i < extra; i++) {
+    const ang = rand() * Math.PI * 2;
+    const dist = half * (0.55 + rand() * 0.35);
+    parts.push({ dLat: Math.sin(ang) * dist, dLon: Math.cos(ang) * dist, r: half * (0.34 + rand() * 0.16) });
+  }
+  const cosLat = Math.cos((lat * Math.PI) / 180) || 1;
+  return parts.map((p) => {
+    const cLat = lat + p.dLat / M_PER_DEG_LAT;
+    const cLon = lon + p.dLon / (M_PER_DEG_LAT * cosLat);
+    const seed = rand() * 4294967296;
+    return {
+      layers: BLOB_LAYERS.map((L) => ({
+        pts: blobOutline(cLat, cLon, p.r * L.scale, rng(seed)),
+        fill: Math.round(fillMax * L.k * 100) / 100,
+      })),
+    };
+  });
+}
+
+// Zonas filtradas -> manchas para el mapa ({ id, color, sel, parts })
+function zonesToBlobs(zones, selectedId) {
+  const list = zones || [];
+  const max = list.reduce((a, z) => Math.max(a, z.shownCatches || z.catches), 0);
+  return list.map((z) => ({
+    id: z.id,
+    color: heatColor(intensity(z.shownCatches || z.catches, max)),
+    sel: z.id === selectedId,
+    parts: zoneBlob(z),
+  }));
+}
+
 // Todo junto: filas -> zonas visibles según especie (null = Todas) y franja (null = todo el día)
 function visibleZones(allZones, { species = null, band = null } = {}) {
   const base = species ? filterZonesBySpecies(allZones, species) : combineZonesByCell(allZones);
@@ -349,6 +442,8 @@ module.exports = {
   heatColor,
   legendSteps,
   zonesToRects,
+  zonesToBlobs,
+  zoneBlob,
   visibleZones,
   speciesChips,
   histogramBars,

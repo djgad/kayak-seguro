@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Banner, BigButton, Card, Header } from '../components/ui';
 import WeatherCard from '../components/WeatherCard';
+import ZarpeChecklist from '../components/ZarpeChecklist';
 import { colors, sizes } from '../theme';
 import { api } from '../data';
 import { getCurrentPosition, isExpoGo } from '../location';
@@ -29,6 +30,8 @@ export default function ZarpeScreen({ contacts, onBack, onStarted }) {
   const [weather, setWeather] = useState(null);
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [weatherError, setWeatherError] = useState(null);
+  // v0.9.2: checklist de equipo al apretar "Confirmar zarpe"
+  const [checklistOpen, setChecklistOpen] = useState(false);
 
   const locate = useCallback(async () => {
     setLocating(true);
@@ -83,7 +86,11 @@ export default function ZarpeScreen({ contacts, onBack, onStarted }) {
     setEtaTouched(true);
   };
 
-  const confirm = () => {
+  // v0.9.2: primero el checklist de equipo; al cerrarlo con "Todo listo" sigue el aviso de pronóstico y el zarpe
+  const confirm = () => setChecklistOpen(true);
+
+  const afterChecklist = () => {
+    setChecklistOpen(false);
     if (weather && weather.risk === 'no_recomendado') {
       Alert.alert(
         'No se recomienda zarpar',
@@ -208,6 +215,7 @@ export default function ZarpeScreen({ contacts, onBack, onStarted }) {
           disabled={!pos || !etaTouched}
         />
       </ScrollView>
+      <ZarpeChecklist visible={checklistOpen} onReady={afterChecklist} onCancel={() => setChecklistOpen(false)} />
     </View>
   );
 }

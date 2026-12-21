@@ -19,6 +19,7 @@ const MAP_CSS = `
   html, body, #map { height: 100%; margin: 0; padding: 0; background: #cfe0ef; }
   #offline { display: none; position: absolute; inset: 0; align-items: center; justify-content: center;
     font: 700 18px sans-serif; color: #0B2545; text-align: center; padding: 24px; }
+  .blob { filter: url(#ksBlob); }
   .me { width: 34px; height: 34px; transition: transform .4s linear; filter: drop-shadow(0 1px 2px rgba(0,0,0,.55)); }
   .me svg { width: 34px; height: 34px; display: block; }
   .k { width: 20px; height: 20px; border-radius: 50%; border: 3px solid #fff; box-sizing: border-box;
@@ -250,17 +251,48 @@ const MAP_SCRIPT = `(function () {
     });
   }
 
-  // v0.6: zonas del mapa de pique (rectángulos de ~500 m, color por especie e intensidad por capturas)
+  // v0.6: zonas del mapa de pique. v0.9.2: manchas difusas tipo cardumen (z.parts con capas de borde suave);
+  // se aceptan aún rectángulos (z.s/w/n/e) por compatibilidad.
+  var blobFilterReady = false;
+  function ensureBlobFilter() {
+    if (blobFilterReady) return;
+    var svg = map.getPanes().overlayPane.querySelector('svg');
+    if (!svg) return;
+    var ns = 'http://www.w3.org/2000/svg';
+    var defs = document.createElementNS(ns, 'defs');
+    var f = document.createElementNS(ns, 'filter');
+    f.setAttribute('id', 'ksBlob'); f.setAttribute('x', '-50%'); f.setAttribute('y', '-50%');
+    f.setAttribute('width', '200%'); f.setAttribute('height', '200%');
+    var g = document.createElementNS(ns, 'feGaussianBlur'); g.setAttribute('stdDeviation', '5');
+    f.appendChild(g); defs.appendChild(f); svg.insertBefore(defs, svg.firstChild);
+    blobFilterReady = true;
+  }
   function setZones(list) {
     zoneLayer.clearLayers();
     (list || []).forEach(function (z) {
-      if (typeof z.s !== 'number') return;
       var col = safeColor(z.color);
+      var tap = function (ev) { L.DomEvent.stopPropagation(ev); post({ type: 'zoneTap', id: z.id }); };
+      if (Array.isArray(z.parts) && z.parts.length) {
+        z.parts.forEach(function (part, pi) {
+          (part.layers || []).forEach(function (ly, li) {
+            if (!Array.isArray(ly.pts) || ly.pts.length < 3) return;
+            var sel = z.sel && pi === 0 && li === 0;
+            var poly = L.polygon(ly.pts, { stroke: sel, color: '#0B2545', weight: 3, dashArray: sel ? '6 6' : null,
+              fillColor: col, fillOpacity: Math.max(0.03, Math.min(0.9, Number(ly.fill) || 0.2)),
+              smoothFactor: 0.5, className: sel ? 'blob-sel' : 'blob' });
+            poly.on('click', tap);
+            zoneLayer.addLayer(poly);
+          });
+        });
+        return;
+      }
+      if (typeof z.s !== 'number') return;
       var r = L.rectangle([[z.s, z.w], [z.n, z.e]], { color: z.sel ? '#0B2545' : col, weight: z.sel ? 4 : 1, opacity: 0.9,
         fillColor: col, fillOpacity: Math.max(0.05, Math.min(0.9, Number(z.fill) || 0.3)) });
-      r.on('click', function (ev) { L.DomEvent.stopPropagation(ev); post({ type: 'zoneTap', id: z.id }); });
+      r.on('click', tap);
       zoneLayer.addLayer(r);
     });
+    ensureBlobFilter();
   }
 
   // v0.6: puntos de pesca favoritos (estrellas, sólo los del dueño)
@@ -404,7 +436,7 @@ function LayerSwitcher({ prefs, compact }) {
 //   offlineRanges [{z,xMin,xMax,yMin,yMax, layer, dir}], zone {lat, lon, radiusKm} (vista previa de descarga),
 //   pins [{lat, lon, kind: 'start'|'end', label, short}], fitKey (cambia => encuadra ruta+pines+capturas),
 //   onCenterChange({lat, lon, zoom, bounds: {south, west, north, east}}), showLayerButton (por defecto sí), compactLayerButton
-//   v0.6: zones [{id, s, w, n, e, color, fill, sel}] + onZoneTap(id) (mapa de pique), spots [{id, lat, lon, name, pending}] +
+//   v0.6: zones [{id, color, sel, parts:[{layers:[{pts,fill}]}]}] (v0.9.2 manchas; aún acepta {s,w,n,e,fill}) + onZoneTap(id) (mapa de pique), spots [{id, lat, lon, name, pending}] +
 //   onSpotTap(id) (puntos favoritos), onLongPress({lat, lon}) (mantener presionado), onMapTap()
 const KayakMap = forwardRef(function KayakMap(
   {

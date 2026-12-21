@@ -26,7 +26,7 @@ import {
   speciesChips,
   visibleZones,
   zoneDateText,
-  zonesToRects,
+  zonesToBlobs,
 } from '../piqueLogic';
 
 const CACHE_MS = 5 * 60000;
@@ -108,7 +108,7 @@ export default function PiqueScreen({ myPos, spots, offlineRanges, share, onShar
   useEffect(() => {
     if (selectedId && !selected) setSelectedId(null);
   }, [selectedId, selected]);
-  const rects = useMemo(() => zonesToRects(shown, selectedId), [shown, selectedId]);
+  const rects = useMemo(() => zonesToBlobs(shown, selectedId), [shown, selectedId]);
   const maxCatches = shown.reduce((a, z) => Math.max(a, z.shownCatches), 0);
   const legendColor = species ? (chips.find((c) => c.key === species) || {}).color || colors.sea : colors.sea;
   // Ancho del histograma: el de la ficha (panel lateral en horizontal, ancho de pantalla en vertical).
