@@ -51,9 +51,10 @@ export default function TripRouteModal({ trip, onClose, offlineRanges }) {
     return out;
   }, [summary, track.length]);
   const map = useMemo(() => catchMapData(catches), [catches]);
+  // Todos los hooks antes del "return null" (si no, React se cae con "Rendered more hooks…")
+  const win = useWindowDimensions();
   if (!trip) return null;
   const st = statusInfo((full && full.status) || trip.status);
-  const win = useWindowDimensions();
   // v0.9: con el teléfono horizontal, mapa a la izquierda y resumen a la derecha
   const land = win.width > win.height && win.width >= 560;
 

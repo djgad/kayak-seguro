@@ -73,6 +73,8 @@ function Confetti() {
 // data: { levelUp: {level, rank} | null, medals: [...], points }
 export default function Celebration({ data, onClose }) {
   const pop = useRef(new Animated.Value(0)).current;
+  // Todos los hooks van antes del "return null" (si no, React se cae con "Rendered more hooks…")
+  const win = useWindowDimensions();
   const visible = !!data;
   useEffect(() => {
     if (!visible) return;
@@ -86,7 +88,6 @@ export default function Celebration({ data, onClose }) {
   const title = data.levelUp ? `¡Subiste al nivel ${data.levelUp.level}!` : medals.length > 1 ? '¡Nuevas medallas!' : '¡Nueva medalla!';
   const shown = [...medals.filter((m) => m.kind === 'rank' && data.levelUp && m.level === data.levelUp.level), ...speciesMedals].slice(0, 4);
   const scale = pop.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] });
-  const win = useWindowDimensions();
   const land = win.width > win.height;
 
   return (
