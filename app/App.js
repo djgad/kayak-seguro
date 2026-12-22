@@ -74,6 +74,7 @@ import TopBar from './src/components/TopBar';
 import Drawer from './src/components/Drawer';
 import TutorialProvider from './src/components/Tutorial';
 import { needsTutorial } from './src/tutorialLogic';
+import ChangePasswordModal from './src/components/ChangePasswordModal';
 import Celebration from './src/components/Celebration';
 import ChatScreen from './src/screens/ChatScreen';
 import GameScreen from './src/screens/GameScreen';
@@ -858,10 +859,27 @@ export default function App() {
     };
   }, [game, catchesReady, userId]);
 
+  // v1.1: si el administrador le puso una clave temporal, primero debe elegir una contraseña nueva
+  const [mustChangePw, setMustChangePw] = useState(false);
+  useEffect(() => {
+    if (!token) {
+      setMustChangePw(false);
+      return undefined;
+    }
+    let alive = true;
+    auth
+      .mustChangePassword()
+      .then((v) => alive && setMustChangePw(!!v))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [token]);
+
   // Tutorial: obligatorio la primera vez que entra cada cuenta (v0.9.3: se recuerda por cuenta, no por teléfono)
   const tutorialUid = token && user ? user.id : null;
   useEffect(() => {
-    if (booting || !token || !tutorialUid || screen !== 'dashboard') return undefined;
+    if (booting || !token || !tutorialUid || screen !== 'dashboard' || mustChangePw) return undefined;
     let alive = true;
     const t = setTimeout(async () => {
       try {
@@ -880,7 +898,7 @@ export default function App() {
       alive = false;
       clearTimeout(t);
     };
-  }, [booting, token, tutorialUid, screen]);
+  }, [booting, token, tutorialUid, screen, mustChangePw]);
 
   // Al terminarlo queda marcado para esta cuenta (en Supabase y en el teléfono). El obligatorio no tiene "Saltar":
   // sólo termina llegando al último paso; si se cierra la app a medias, se vuelve a mostrar.
@@ -1889,6 +1907,7 @@ export default function App() {
           />
         ) : null}
       </TutorialProvider>
+      <ChangePasswordModal visible={mustChangePw} required onDone={() => setMustChangePw(false)} />
       <AlarmModal
         visible={alarmVisible}
         mode={mode}

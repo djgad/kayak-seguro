@@ -15,6 +15,7 @@ import { sendEmergencySms } from './smsAlert';
 import { localEmergencyDue } from './smsLogic';
 import { locationToPoint, chunk } from './logic';
 import { colors } from './theme';
+import { tr } from './i18n'; // v1.1: avisos en el idioma elegido
 
 export const BACKGROUND_TASK = 'kayak-seguro-ubicacion';
 
@@ -34,8 +35,8 @@ const TASK_OPTIONS = {
   activityType: Location.ActivityType.OtherNavigation,
   showsBackgroundLocationIndicator: true,
   foregroundService: {
-    notificationTitle: 'Kayak Seguro está registrando tu ruta',
-    notificationBody: 'Zarpe activo: tu posición se comparte para tu seguridad.',
+    notificationTitle: tr('Kayak Seguro está registrando tu ruta'),
+    notificationBody: tr('Zarpe activo: tu posición se comparte para tu seguridad.'),
     notificationColor: colors.orange,
     killServiceOnDestroy: false,
   },

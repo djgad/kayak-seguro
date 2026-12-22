@@ -19,6 +19,7 @@ import { CHAT_RADIUS_KM, base64ToBytes, walkiePath } from './chatLogic';
 import { parseAdminLive, parseIsAdmin } from './adminLogic';
 import { parseTelegramLinks } from './telegramLogic';
 import { parseAccess } from './accessLogic';
+import { mustChangePassword } from './passwordLogic';
 import { rowToSpot, spotToRow } from './spotsLogic';
 import * as FS from 'expo-file-system/legacy';
 
@@ -166,6 +167,29 @@ export const auth = {
     } catch {
       return null;
     }
+  },
+  // v1.1: el administrador puso una clave temporal → hay que elegir una nueva al entrar
+  async mustChangePassword() {
+    if (!supabase) return false;
+    try {
+      const { data } = await supabase.auth.getSession();
+      const u = data && data.session && data.session.user;
+      return mustChangePassword(u);
+    } catch {
+      return false;
+    }
+  },
+  // v1.1: cambiar la contraseña propia (y quitar el aviso de clave temporal)
+  async changePassword(password) {
+    ensure();
+    const { error } = await supabase.auth.updateUser({ password, data: { must_change_password: false } });
+    if (error) {
+      const m = String(error.message || '');
+      if (/same|different/i.test(m)) throw new ApiError('La contraseña nueva debe ser distinta de la anterior.', 422);
+      if (/weak|short|characters/i.test(m)) throw new ApiError('La contraseña es muy débil: mezcla letras y números.', 422);
+      throw new ApiError('No se pudo cambiar la contraseña. Revisa tu conexión e intenta de nuevo.', error.status);
+    }
+    return true;
   },
   async markTutorialSeen() {
     if (!supabase) return false;
@@ -382,6 +406,25 @@ export const api = {
     ensure();
     const { data, error } = await supabase.functions.invoke('telegram-setup', { body: { action } });
     if (error) throw new ApiError((error && error.message) || 'No se pudo contactar al servidor.', error && error.context && error.context.status);
+    return data || {};
+  },
+
+  // ---------- v1.1: administrador → contraseñas de usuarios ----------
+  // action: 'lookup' | 'reset_link' | 'temp_password'. La clave temporal sólo viaja a la Edge Function.
+  async adminPassword(action, email, password) {
+    ensure();
+    const body = { action, email };
+    if (action === 'temp_password') body.password = password;
+    const { data, error } = await supabase.functions.invoke('admin-password', { body });
+    if (error) {
+      let msg = null;
+      try {
+        const j = error.context && typeof error.context.json === 'function' ? await error.context.json() : null;
+        msg = j && j.error;
+      } catch {}
+      throw new ApiError(msg || 'No se pudo contactar al servidor.', error.context && error.context.status);
+    }
+    if (data && data.ok === false) throw new ApiError(data.error || 'No se pudo completar.', 400);
     return data || {};
   },
 

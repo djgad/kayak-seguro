@@ -15,6 +15,8 @@ import { getContactsCache, getThemePref, getUser, setThemePref } from '../storag
 import { getSmsStatus, prepareSmsAlerts, sendTestSms, setSmsEnabled, smsErrorText } from '../smsAlert';
 import ZarpeMusicRow from '../components/ZarpeMusicRow';
 import UpdateCard from '../components/UpdateCard';
+import ChangePasswordModal from '../components/ChangePasswordModal';
+import { LANG_OPTIONS, getLang, setLang } from '../i18n';
 
 const PRIVACY_URL = 'https://djgad.github.io/kayak-seguro/privacy-policy.html';
 
@@ -68,11 +70,45 @@ function ThemeRow() {
   );
 }
 
+// v1.1 — Idioma: español (por defecto) o inglés. Se aplica al instante (la app se vuelve a dibujar).
+// Los avisos que reciben tus contactos de emergencia siguen en español.
+function LanguageRow() {
+  const [lang, setL] = useState(getLang());
+  const choose = (l) => {
+    if (l === lang) return;
+    setL(l);
+    setLang(l).catch(() => {});
+  };
+  return (
+    <View style={styles.themeRow} accessibilityRole="radiogroup">
+      {LANG_OPTIONS.map((o) => {
+        const on = lang === o.id;
+        return (
+          <Pressable
+            key={o.id}
+            onPress={() => choose(o.id)}
+            style={({ pressed }) => [styles.themeChip, on && styles.themeChipOn, pressed && !on && styles.themeChipPressed]}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: on }}
+            accessibilityLabel={o.label}
+          >
+            <Text style={styles.themeIcon}>{o.id === 'es' ? '🇨🇱' : '🇬🇧'}</Text>
+            <Text style={[styles.themeText, on && styles.themeTextOn]} numberOfLines={1}>
+              {o.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 export default function SettingsScreen({ onBack, loggedIn, share, onShareChange, onAccountDeleted, isAdmin = false }) {
   // v0.9.3: lo técnico (servidor, registro de WhatsApp) sólo para quien entró como administrador
   const cards = new Set(settingsCards({ isAdmin, loggedIn }));
   // v0.7 (Play Store): eliminar la cuenta desde la app
   const [deleting, setDeleting] = useState(false);
+  const [pwOpen, setPwOpen] = useState(false); // v1.1
   const confirmDelete = () =>
     Alert.alert(
       'Eliminar mi cuenta',
@@ -283,6 +319,12 @@ export default function SettingsScreen({ onBack, loggedIn, share, onShareChange,
         ) : null}
 
         <Card>
+          <Text style={styles.label}>Idioma · Language</Text>
+          <LanguageRow />
+          <Text style={styles.p}>Los avisos de emergencia a tus contactos se envían en español.</Text>
+        </Card>
+
+        <Card>
           <Text style={styles.label}>Modo nocturno</Text>
           <ThemeRow />
           <Text style={styles.p}>Automático usa el modo claro u oscuro de tu teléfono. El modo oscuro cansa menos la vista de noche.</Text>
@@ -298,6 +340,7 @@ export default function SettingsScreen({ onBack, loggedIn, share, onShareChange,
         <Card>
           <Text style={styles.label}>Privacidad y cuenta</Text>
           <BigButton variant="outline" title="Política de privacidad" onPress={() => Linking.openURL(PRIVACY_URL).catch(() => {})} />
+          {loggedIn ? <BigButton variant="outline" title="Cambiar mi contraseña" onPress={() => setPwOpen(true)} /> : null}
           {loggedIn ? (
             <BigButton
               variant="danger"
@@ -312,6 +355,14 @@ export default function SettingsScreen({ onBack, loggedIn, share, onShareChange,
         <Text style={styles.small}>Kayak Seguro {(Constants.expoConfig && Constants.expoConfig.version) || ''}</Text>
         {loadingMsgs ? <ActivityIndicator color={colors.navy} /> : null}
       </ScrollView>
+      <ChangePasswordModal
+        visible={pwOpen}
+        onCancel={() => setPwOpen(false)}
+        onDone={() => {
+          setPwOpen(false);
+          Alert.alert('Contraseña cambiada', 'La próxima vez entra con tu contraseña nueva.');
+        }}
+      />
     </View>
   );
 }

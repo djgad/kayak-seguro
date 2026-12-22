@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { getAlarmIds, setAlarmIds } from './storage';
 import { tripAlarmAt, formatClock } from './logic';
+import { tr } from './i18n'; // v1.1: avisos en el idioma elegido
 
 export const ALARM_CHANNEL = 'alarma-arribo';
 export const EMERGENCY_CHANNEL = 'emergencias-cercanas';
@@ -22,8 +23,8 @@ let channelsReady = false;
 async function ensureChannels() {
   if (channelsReady || Platform.OS !== 'android') return;
   await Notifications.setNotificationChannelAsync(ALARM_CHANNEL, {
-    name: 'Alarma de arribo',
-    description: 'Aviso 20 minutos antes de tu hora estimada de arribo',
+    name: tr('Alarma de arribo'),
+    description: tr('Aviso 20 minutos antes de tu hora estimada de arribo'),
     importance: Notifications.AndroidImportance.MAX,
     sound: 'default',
     enableVibrate: true,
@@ -33,8 +34,8 @@ async function ensureChannels() {
     lightColor: '#FF8A00',
   });
   await Notifications.setNotificationChannelAsync(EMERGENCY_CHANNEL, {
-    name: 'Emergencias cercanas',
-    description: 'Kayakistas cerca tuyo que no confirmaron su regreso',
+    name: tr('Emergencias cercanas'),
+    description: tr('Kayakistas cerca tuyo que no confirmaron su regreso'),
     importance: Notifications.AndroidImportance.MAX,
     sound: 'default',
     enableVibrate: true,
@@ -87,8 +88,8 @@ async function scheduleReturnAlarms(trip) {
     await scheduleAt(
       trip.returnCheckAt ? new Date(trip.returnCheckAt) : null,
       {
-        title: '¿Ya llegaste a tierra?',
-        body: `Tienes hasta las ${formatClock(deadline)} para marcar "Llegué a tierra". Si no, se avisará a tus contactos de emergencia.`,
+        title: tr('¿Ya llegaste a tierra?'),
+        body: tr(`Tienes hasta las ${formatClock(deadline)} para marcar "Llegué a tierra". Si no, se avisará a tus contactos de emergencia.`),
         data: { kind: 'return_check', tripId: trip.id },
       },
       ids,
@@ -96,8 +97,8 @@ async function scheduleReturnAlarms(trip) {
     await scheduleAt(
       deadline,
       {
-        title: 'No marcaste tu llegada a tierra',
-        body: 'Se está avisando a tus contactos de emergencia y a los kayakistas cercanos. Abre Kayak Seguro y marca tu llegada o pide más tiempo.',
+        title: tr('No marcaste tu llegada a tierra'),
+        body: tr('Se está avisando a tus contactos de emergencia y a los kayakistas cercanos. Abre Kayak Seguro y marca tu llegada o pide más tiempo.'),
         data: { kind: 'return_deadline', tripId: trip.id },
       },
       ids,
@@ -125,8 +126,8 @@ export async function scheduleTripAlarms(trip) {
       ids.push(
         await Notifications.scheduleNotificationAsync({
           content: {
-            title: '¿Todo bien en el mar?',
-            body: `Tu hora estimada de arribo es a las ${formatClock(eta)}. Abre Kayak Seguro y confirma que estás bien y vienes de regreso.`,
+            title: tr('¿Todo bien en el mar?'),
+            body: tr(`Tu hora estimada de arribo es a las ${formatClock(eta)}. Abre Kayak Seguro y confirma que estás bien y vienes de regreso.`),
             sound: 'default',
             priority: Notifications.AndroidNotificationPriority.MAX,
             data: { kind: 'alarm', tripId: trip.id },
@@ -141,8 +142,8 @@ export async function scheduleTripAlarms(trip) {
       ids.push(
         await Notifications.scheduleNotificationAsync({
           content: {
-            title: '⚠️ En 5 minutos avisaremos a tus contactos',
-            body: 'Aún no confirmas que estás bien. Abre Kayak Seguro y confirma, o se enviará el aviso de emergencia por SMS y Telegram.',
+            title: tr('⚠️ En 5 minutos avisaremos a tus contactos'),
+            body: tr('Aún no confirmas que estás bien. Abre Kayak Seguro y confirma, o se enviará el aviso de emergencia por SMS y Telegram.'),
             sound: 'default',
             priority: Notifications.AndroidNotificationPriority.MAX,
             vibrate: [0, 800, 300, 800, 300, 800],
@@ -156,8 +157,8 @@ export async function scheduleTripAlarms(trip) {
       ids.push(
         await Notifications.scheduleNotificationAsync({
           content: {
-            title: 'Pasó tu hora estimada de arribo',
-            body: 'Si no confirmas, se avisará a tus contactos de emergencia y a los kayakistas cercanos. Abre la app y confirma.',
+            title: tr('Pasó tu hora estimada de arribo'),
+            body: tr('Si no confirmas, se avisará a tus contactos de emergencia y a los kayakistas cercanos. Abre la app y confirma.'),
             sound: 'default',
             priority: Notifications.AndroidNotificationPriority.MAX,
             data: { kind: 'eta', tripId: trip.id },

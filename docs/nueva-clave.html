@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nueva contraseña · Kayak Seguro</title>
+<style>
+  html, body { margin: 0; min-height: 100%; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: linear-gradient(160deg, #0B2545 0%, #1D4E89 55%, #E8743B 100%); color: #fff; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+  .card { background: rgba(7,26,51,.85); border-radius: 22px; padding: 28px 22px; max-width: 420px; width: calc(100% - 40px); text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+  .icon { font-size: 50px; }
+  h1 { font-size: 1.4rem; margin: 10px 0 6px; }
+  p { color: #d8e4f0; line-height: 1.5; margin: 8px 0; }
+  label { display: block; text-align: left; font-size: .9rem; color: #c9d7e6; margin: 14px 0 4px; }
+  input { box-sizing: border-box; width: 100%; padding: 14px; border-radius: 12px; border: 2px solid #3d5f86; background: #0d2a4d; color: #fff; font-size: 1.05rem; }
+  button, a.btn { display: block; width: 100%; box-sizing: border-box; margin-top: 18px; background: #157A3A; color: #fff; text-decoration: none; font-weight: 700; padding: 15px; border-radius: 14px; font-size: 1.05rem; border: 0; }
+  button:disabled { opacity: .6; }
+  .msg { color: #FFD08A; min-height: 1.2em; }
+  .small { font-size: .85rem; color: #aebfd3; margin-top: 16px; }
+</style>
+</head>
+<body>
+<div class="card" id="form" style="display:none">
+  <div class="icon">🔑</div>
+  <h1>Elige tu contraseña nueva</h1>
+  <p>Para tu cuenta de <b>Kayak Seguro</b>.</p>
+  <label for="p1">Contraseña nueva (mínimo 8 caracteres)</label>
+  <input id="p1" type="password" autocomplete="new-password" minlength="8">
+  <label for="p2">Repítela</label>
+  <input id="p2" type="password" autocomplete="new-password" minlength="8">
+  <p class="msg" id="msg"></p>
+  <button id="save">Guardar contraseña</button>
+</div>
+<div class="card" id="done" style="display:none">
+  <div class="icon">✅</div>
+  <h1>¡Contraseña cambiada!</h1>
+  <p>Ya puedes ingresar a Kayak Seguro con tu correo y tu contraseña nueva.</p>
+  <a class="btn" href="kayakseguro://login">Abrir Kayak Seguro</a>
+</div>
+<div class="card" id="err" style="display:none">
+  <div class="icon">⚠️</div>
+  <h1>El enlace ya no sirve</h1>
+  <p>Es posible que ya lo hayas usado o que haya vencido. Pide uno nuevo al administrador de Kayak Seguro.</p>
+  <a class="btn" href="kayakseguro://login">Abrir Kayak Seguro</a>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"></script>
+<script>
+  // Página del link "elegir contraseña nueva" que el administrador envía desde la app. La contraseña va
+  // directo a Supabase (Kayak Seguro no la guarda ni la ve). La clave de abajo es la pública del proyecto.
+  (function () {
+    var show = function (id) {
+      ['form', 'done', 'err'].forEach(function (x) { document.getElementById(x).style.display = x === id ? 'block' : 'none'; });
+    };
+    var h = location.hash || '';
+    if (/(^|[#&])error(_code)?=/.test(h) || !/access_token=/.test(h) || !window.supabase) { show('err'); return; }
+    var sb = window.supabase.createClient('https://kabkymlydmbryshwdscz.supabase.co', 'sb_publishable_SwZkc_8QjaD-I3vXU-7JYQ_WGMKHd_O', {
+      auth: { flowType: 'implicit', detectSessionInUrl: true, persistSession: false },
+    });
+    sb.auth.getSession().then(function (r) {
+      if (!r.data || !r.data.session) { show('err'); return; }
+      history.replaceState(null, '', location.pathname);
+      show('form');
+    });
+    document.getElementById('save').onclick = function () {
+      var a = document.getElementById('p1').value, b = document.getElementById('p2').value, msg = document.getElementById('msg');
+      if (a.length < 8) { msg.textContent = 'Usa al menos 8 caracteres.'; return; }
+      if (a !== b) { msg.textContent = 'Las dos contraseñas no son iguales.'; return; }
+      var btn = this; btn.disabled = true; msg.textContent = '';
+      sb.auth.updateUser({ password: a, data: { must_change_password: false } }).then(function (r) {
+        btn.disabled = false;
+        if (r.error) { msg.textContent = /same|different/i.test(r.error.message) ? 'Debe ser distinta de la anterior.' : 'No se pudo guardar. Prueba con otra contraseña.'; return; }
+        document.getElementById('p1').value = ''; document.getElementById('p2').value = '';
+        sb.auth.signOut();
+        show('done');
+      });
+    };
+  })();
+</script>
+</body>
+</html>

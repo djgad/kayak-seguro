@@ -35,6 +35,11 @@
   // Supabase vuelve a esta página con el resultado en el fragmento (#...) o en la consulta (?...).
   // No se guarda ni se envía nada: sólo se muestra el mensaje.
   (function () {
+    // v1.1: si es un link para elegir contraseña nueva, se sigue en nueva-clave.html con los mismos datos
+    if (/(^|[#&])type=recovery/.test(location.hash || '')) {
+      location.replace('nueva-clave.html' + location.hash);
+      return;
+    }
     var q = (location.hash || '').replace(/^#/, '') + '&' + (location.search || '').replace(/^\?/, '');
     if (/(^|&)error(_code)?=/.test(q)) {
       document.getElementById('ok').style.display = 'none';
