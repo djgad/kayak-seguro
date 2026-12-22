@@ -36,7 +36,7 @@ function LiveClock({ compact }) {
 }
 
 // ---------- Íconos (react-native-svg) ----------
-function WindArrow({ deg, size = 16 }) {
+function WindArrow({ deg, size = 13 }) {
   return (
     <View style={{ width: size, height: size, transform: [{ rotate: `${Math.round(deg || 0)}deg` }] }}>
       <Svg width={size} height={size} viewBox="0 0 24 24">
@@ -46,7 +46,7 @@ function WindArrow({ deg, size = 16 }) {
   );
 }
 
-function WaveIcon({ size = 16 }) {
+function WaveIcon({ size = 13 }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path d="M2 9c2.5 0 2.5-2.5 5-2.5S9.5 9 12 9s2.5-2.5 5-2.5S19.5 9 22 9" stroke="#7FD3F7" strokeWidth={2.2} fill="none" strokeLinecap="round" />
@@ -55,7 +55,7 @@ function WaveIcon({ size = 16 }) {
   );
 }
 
-function SatelliteIcon({ size = 15 }) {
+function SatelliteIcon({ size = 13 }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Rect x="9" y="9" width="6" height="6" rx="1" fill={ICON} transform="rotate(45 12 12)" />
@@ -66,7 +66,7 @@ function SatelliteIcon({ size = 15 }) {
   );
 }
 
-function PeopleIcon({ size = 15 }) {
+function PeopleIcon({ size = 13 }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Circle cx="9" cy="8" r="3.6" fill={ICON} />
@@ -77,7 +77,7 @@ function PeopleIcon({ size = 15 }) {
   );
 }
 
-function KayakIcon({ size = 16 }) {
+function KayakIcon({ size = 14 }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path d="M1.5 14.5c4.5 2.6 16.5 2.6 21 0-4.5-1.8-16.5-1.8-21 0z" fill={colors.orange} />
@@ -268,8 +268,8 @@ export default function TopBar({ onMenu, menuBadge, conditions, conditionsLoadin
 
 const styles = StyleSheet.create({
   wrap: { overflow: 'hidden', paddingHorizontal: 8, paddingTop: 3, paddingBottom: 4, backgroundColor: '#071A33' },
-  row: { flexDirection: 'row', alignItems: 'center', minHeight: 48 },
-  row2: { flexDirection: 'row', justifyContent: 'flex-end', minHeight: 26, marginTop: -2 },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: 42 },
+  row2: { flexDirection: 'row', justifyContent: 'flex-end', minHeight: 22, marginTop: -2 },
   spacer: { flex: 1, minWidth: 4 },
   // v0.9.4: aviso de actualización (pequeño, junto a la hora)
   updPill: { flexDirection: 'row', alignItems: 'center', marginLeft: 6, borderRadius: 14, backgroundColor: '#FF8A00', overflow: 'hidden' },
@@ -278,8 +278,8 @@ const styles = StyleSheet.create({
   updClose: { paddingHorizontal: 7, paddingVertical: 4, borderLeftWidth: 1, borderLeftColor: 'rgba(11,37,69,0.25)' },
   updCloseText: { color: '#0B2545', fontWeight: '800', fontSize: 15, lineHeight: 16 },
   menuBtn: {
-    width: 44,
-    height: 44,
+    width: 40,
+    height: 40,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
@@ -290,18 +290,18 @@ const styles = StyleSheet.create({
   burgerLine: { height: 2.5, borderRadius: 1.25 },
   menuBadge: { position: 'absolute', top: -4, right: -6 },
   clockBox: { marginLeft: 10, justifyContent: 'center' },
-  clock: { color: WHITE, fontSize: 19, lineHeight: 22, fontWeight: '700', fontVariant: ['tabular-nums'], letterSpacing: 0.3 },
-  clockCompact: { fontSize: 18 },
-  day: { color: SOFT, fontSize: 11, lineHeight: 13, fontWeight: '600' },
-  chipGroup: { flexDirection: 'row', alignItems: 'center', columnGap: 10, borderRadius: 10, paddingHorizontal: 2, minHeight: 32 },
+  clock: { color: WHITE, fontSize: 16, lineHeight: 19, fontWeight: '700', fontVariant: ['tabular-nums'], letterSpacing: 0.3 },
+  clockCompact: { fontSize: 15 },
+  day: { color: SOFT, fontSize: 10, lineHeight: 12, fontWeight: '600' },
+  chipGroup: { flexDirection: 'row', alignItems: 'center', columnGap: 7, borderRadius: 10, paddingHorizontal: 2, minHeight: 28 },
   pressed: { backgroundColor: 'rgba(255,255,255,0.14)' },
-  chip: { flexDirection: 'row', alignItems: 'center', columnGap: 3, minHeight: 32, borderRadius: 8, paddingHorizontal: 2 },
-  sky: { fontSize: 15, lineHeight: 18 },
-  value: { color: WHITE, fontSize: 15, lineHeight: 18, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  valueSmall: { color: WHITE, fontSize: 14, lineHeight: 18, fontWeight: '700', fontVariant: ['tabular-nums'], marginRight: 2 },
-  unit: { color: SOFT, fontSize: 11, lineHeight: 18, fontWeight: '600' },
-  gust: { color: '#FFD08A', fontSize: 12, lineHeight: 18, fontWeight: '700', marginLeft: 2 },
+  chip: { flexDirection: 'row', alignItems: 'center', columnGap: 2, minHeight: 28, borderRadius: 8, paddingHorizontal: 2 },
+  sky: { fontSize: 13, lineHeight: 16 },
+  value: { color: WHITE, fontSize: 13, lineHeight: 16, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  valueSmall: { color: WHITE, fontSize: 12, lineHeight: 16, fontWeight: '700', fontVariant: ['tabular-nums'], marginRight: 2 },
+  unit: { color: SOFT, fontSize: 10, lineHeight: 16, fontWeight: '600' },
+  gust: { color: '#FFD08A', fontSize: 11, lineHeight: 16, fontWeight: '700', marginLeft: 2 },
   dot: { width: 7, height: 7, borderRadius: 3.5, marginLeft: 1 },
   staleDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: '#F4A100' },
-  noData: { color: SOFT, fontSize: 13, fontWeight: '600' },
+  noData: { color: SOFT, fontSize: 12, fontWeight: '600' },
 });

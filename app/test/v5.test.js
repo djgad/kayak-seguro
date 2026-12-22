@@ -195,19 +195,19 @@ test('curva de niveles y rangos', () => {
   for (let n = 2; n <= G.MAX_LEVEL; n++) assert.ok(G.levelThreshold(n) > G.levelThreshold(n - 1));
   assert.ok(G.MAX_LEVEL >= 10);
   const l0 = G.levelForXp(0);
-  assert.deepStrictEqual([l0.level, l0.rank, l0.toNext, l0.progress], [1, 'Grumete', 100, 0]);
+  assert.deepStrictEqual([l0.level, l0.rank, l0.toNext, l0.progress], [1, 'Novato de muelle', 100, 0]);
   const l = G.levelForXp(150);
-  assert.deepStrictEqual([l.level, l.rank, l.xpInLevel, l.xpForNext, l.toNext], [2, 'Remero', 50, 183, 133]);
+  assert.deepStrictEqual([l.level, l.rank, l.xpInLevel, l.xpForNext, l.toNext], [2, 'Pescador de caleta', 50, 183, 133]);
   assert.strictEqual(G.levelForXp(800).level, 5);
-  assert.strictEqual(G.levelForXp(800).rank, 'Pescador de orilla');
+  assert.strictEqual(G.levelForXp(800).rank, 'Lanzador certero');
   assert.strictEqual(G.levelForXp(799).level, 4);
   const max = G.levelForXp(1e9);
   assert.deepStrictEqual([max.level, max.maxed, max.progress, max.rank], [G.MAX_LEVEL, true, 1, 'Leyenda del Pacífico']);
-  assert.strictEqual(G.rankFor(10).name, 'Contramaestre');
-  assert.strictEqual(G.rankFor(13).name, 'Capitán');
+  assert.strictEqual(G.rankFor(10).name, 'Pescador de mar abierto');
+  assert.strictEqual(G.rankFor(13).name, 'Capitán de kayak');
 });
 
-test('medallas por especie (1/5/15) y de rango por nivel', () => {
+test('medallas por especie (1/5/15/30/50) y de rango por nivel', () => {
   const cs = [...Array(5)].map(() => ({ species: 'Corvina', sizeCm: 40 })).concat([{ species: 'Jurel', sizeCm: 20 }]);
   const st = G.gameState(cs);
   const get = (id) => st.medals.find((m) => m.id === id);
@@ -224,9 +224,9 @@ test('medallas por especie (1/5/15) y de rango por nivel', () => {
   assert.strictEqual(get('rank:2').unlocked, true);
   assert.strictEqual(get('rank:3').unlocked, false);
   assert.ok(get('rank:3').howTo.includes('te faltan 101'));
-  assert.strictEqual(st.medals.filter((m) => m.kind === 'species').length, 30);
+  assert.strictEqual(st.medals.filter((m) => m.kind === 'species').length, 50);
   assert.strictEqual(st.medals.filter((m) => m.kind === 'rank').length, G.MAX_LEVEL - 1);
-  assert.deepStrictEqual(st.unlockedIds.sort(), ['rank:2', 'sp:corvina:bronce', 'sp:corvina:plata', 'sp:jurel:bronce'].sort());
+  assert.deepStrictEqual(st.unlockedIds.sort(), ['ach:first', 'rank:2', 'size:corvina:bronce', 'size:jurel:bronce', 'sp:corvina:bronce', 'sp:corvina:plata', 'sp:jurel:bronce'].sort());
 });
 
 test('newUnlocks: sólo lo no celebrado, con el nivel más alto', () => {

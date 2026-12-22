@@ -7,15 +7,19 @@ import { gridColumns } from '../uiLogic';
 import Gradient from '../components/Gradient';
 import Medal, { RankMedal } from '../components/Medal';
 import { colors, gradients, shadow, sizes } from '../theme';
-import { RELEASE_BONUS, SPECIES_NAMES, SPECIES_POINTS, sortMedalsForGrid } from '../gameLogic';
+import { RELEASE_BONUS, SPECIES_NAMES, SPECIES_POINTS, TIER_STYLE, sortMedalsForGrid } from '../gameLogic';
 import { SPECIES_KEYS, SPECIES_STYLE } from '../logic';
 
+// v1.2: medallas por categoría
 const FILTERS = [
   { id: 'all', label: 'Todas' },
   { id: 'won', label: 'Ganadas' },
-  { id: 'todo', label: 'Por ganar' },
+  { id: 'size', label: 'Tallas' },
+  { id: 'species', label: 'Colección' },
+  { id: 'achievement', label: 'Logros' },
   { id: 'rank', label: 'Rangos' },
 ];
+const TIER_LEGEND = ['diamante', 'platino', 'oro', 'plata', 'bronce'];
 
 export function LevelCard({ game, onPress, compact }) {
   if (!game) return null;
@@ -58,6 +62,7 @@ export default function GameScreen({ game, loading, error, onRefresh, onBack }) 
     if (filter === 'won') return all.filter((m) => m.unlocked);
     if (filter === 'todo') return all.filter((m) => !m.unlocked);
     if (filter === 'rank') return (game ? game.medals : []).filter((m) => m.kind === 'rank');
+    if (filter !== 'all') return all.filter((m) => m.kind === filter);
     return all;
   }, [game, filter]);
 
@@ -67,6 +72,20 @@ export default function GameScreen({ game, loading, error, onRefresh, onBack }) 
       <ScrollView contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={!!loading} onRefresh={onRefresh} />}>
         {error ? <Text style={styles.error}>{error}</Text> : null}
         <LevelCard game={game} />
+
+        {game && game.weekly ? (
+          <Card style={game.weekly.completed ? styles.weeklyDone : null}>
+            <Text style={styles.weeklyLabel}>🎯 Desafío de la semana</Text>
+            <Text style={styles.weeklyText}>{game.weekly.text}</Text>
+            <ProgressBar value={game.weekly.goal ? game.weekly.value / game.weekly.goal : 0} color={game.weekly.completed ? colors.green : colors.orange} height={12} style={{ marginTop: 8 }} />
+            <Text style={styles.small}>
+              {game.weekly.completed
+                ? `¡Cumplido! +${game.weekly.bonus} XP. El lunes llega un desafío nuevo.`
+                : `Avance: ${game.weekly.value}/${game.weekly.goal} · Premio: +${game.weekly.bonus} XP`}
+              {game.weeklyDone ? ` · Desafíos cumplidos: ${game.weeklyDone}` : ''}
+            </Text>
+          </Card>
+        ) : null}
 
         <SectionTitle>Puntos por captura</SectionTitle>
         <Card>
@@ -81,8 +100,21 @@ export default function GameScreen({ game, loading, error, onRefresh, onBack }) 
               </View>
             ))}
           </View>
+          <Text style={styles.small}>+{RELEASE_BONUS} si la devuelves al mar · +1 por cada 10 cm de talla · +50 por cada desafío de la semana.</Text>
+        </Card>
+
+        <SectionTitle>Niveles de medalla</SectionTitle>
+        <Card>
+          <View style={styles.legend}>
+            {TIER_LEGEND.map((t) => (
+              <View key={t} style={styles.legendItem}>
+                <View style={[styles.legendDot, { backgroundColor: TIER_STYLE[t].color, borderColor: TIER_STYLE[t].light }]} />
+                <Text style={styles.legendText}>{TIER_STYLE[t].label[0].toUpperCase() + TIER_STYLE[t].label.slice(1)}</Text>
+              </View>
+            ))}
+          </View>
           <Text style={styles.small}>
-            +{RELEASE_BONUS} si la devuelves al mar · +1 por cada 10 cm de talla. Medallas por especie: bronce (1), plata (5) y oro (15 capturas).
+            Tallas: bronce por registrar la talla; plata si tu mejor captura iguala el promedio de esa especie entre los usuarios; oro si lo supera en 15 %, platino en 30 % y diamante en 50 %. Colección: 1, 5, 15, 30 y 50 capturas de la especie.
           </Text>
         </Card>
 
@@ -141,6 +173,13 @@ const styles = StyleSheet.create({
   levelBig: { color: colors.white, fontSize: 18, fontWeight: '700' },
   levelXp: { color: colors.white, fontSize: 14, fontWeight: '600', marginTop: 6 },
   levelMedals: { color: '#FFE2B0', fontSize: 14, fontWeight: '700', marginTop: 4 },
+  weeklyDone: { borderColor: colors.green, borderWidth: 2 },
+  weeklyLabel: { fontSize: 13, fontWeight: '700', color: colors.textSoft, textTransform: 'uppercase' },
+  weeklyText: { fontSize: 17, fontWeight: '700', color: colors.text, marginTop: 4 },
+  legend: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  legendDot: { width: 16, height: 16, borderRadius: 8, borderWidth: 3 },
+  legendText: { fontSize: 14, fontWeight: '700', color: colors.text },
   pointsGrid: { flexDirection: 'row', flexWrap: 'wrap' },
   pointsItem: { width: '50%', flexDirection: 'row', alignItems: 'center', paddingVertical: 5, paddingRight: 10 },
   dot: { width: 14, height: 14, borderRadius: 7, marginRight: 8, borderWidth: 2, borderColor: colors.white },

@@ -1,8 +1,8 @@
 // v0.5 — Modo administrador (sólo cuentas con kayak_is_admin()): zarpes abiertos en tiempo real (cada 10 s),
 // mapa con todos los zarpes, usuarios en línea y zarpes de las últimas 24 h.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { Card, Header, SectionTitle } from '../components/ui';
+import { ActivityIndicator, Alert, AppState, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { BigButton, Card, Header, SectionTitle } from '../components/ui';
 import TelegramAdminCard from '../components/TelegramAdminCard';
 import SubscriptionAdminCard from '../components/SubscriptionAdminCard';
 import PasswordAdminCard from '../components/PasswordAdminCard';
@@ -16,6 +16,73 @@ import { lastSeenText, openTripsToMarkers, sortOpenTrips, statusChip } from '../
 import { relativeTimeEs } from '../chatLogic';
 
 const REFRESH_MS = 10000;
+
+// v1.2 — Ventana de conectados: "En vivo" (app abierta en los últimos minutos, se actualiza cada 10 s) y
+// "Hoy" (todos los que entraron desde las 00:00 de Chile, con cuántos zarpes hicieron).
+function ConnectedModal({ visible, online, now, onClose }) {
+  const [tab, setTab] = useState('live');
+  const [today, setToday] = useState(null);
+  const [err, setErr] = useState(null);
+  const loadToday = useCallback(async () => {
+    setErr(null);
+    try {
+      setToday(await api.adminSeenToday());
+    } catch (e) {
+      setErr(e.message);
+    }
+  }, []);
+  useEffect(() => {
+    if (!visible || tab !== 'today') return undefined;
+    loadToday();
+    const iv = setInterval(loadToday, 30000);
+    return () => clearInterval(iv);
+  }, [visible, tab, loadToday]);
+  const list = tab === 'live' ? online || [] : today || [];
+  return (
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
+      <View style={styles.root}>
+        <Header title="Conectados" icon="👥" onBack={onClose} />
+        <View style={styles.tabs}>
+          {[
+            { id: 'live', label: `En vivo (${(online || []).length})` },
+            { id: 'today', label: `Hoy${today ? ` (${today.length})` : ''}` },
+          ].map((t) => (
+            <Pressable key={t.id} onPress={() => setTab(t.id)} style={[styles.tab, tab === t.id && styles.tabOn]} accessibilityRole="tab" accessibilityState={{ selected: tab === t.id }}>
+              <Text style={[styles.tabText, tab === t.id && styles.tabTextOn]}>{t.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <ScrollView contentContainerStyle={styles.body}>
+          <Text style={styles.small}>
+            {tab === 'live' ? 'Con la app abierta en los últimos 3 minutos. Se actualiza cada 10 s.' : 'Entraron a la app desde las 00:00 (hora de Chile). Se actualiza cada 30 s.'}
+          </Text>
+          {err ? <Text style={styles.error}>⚠ {err}</Text> : null}
+          {tab === 'today' && !today && !err ? <ActivityIndicator size="large" color={colors.navy} style={{ margin: 20 }} /> : null}
+          <Card>
+            {list.length ? (
+              list.map((u, i) => (
+                <View key={`${u.name}-${i}`} style={styles.userRow}>
+                  <View style={[styles.dot, { backgroundColor: u.atSea ? colors.sea : colors.green }]} />
+                  <Text style={styles.userName} numberOfLines={1}>
+                    {u.name || 'Kayakista'}
+                  </Text>
+                  <Text style={styles.userMeta}>
+                    {u.atSea ? '⛵ en el mar · ' : ''}
+                    {tab === 'today' && u.tripsToday ? `${u.tripsToday} zarpe${u.tripsToday === 1 ? '' : 's'} · ` : ''}
+                    {relativeTimeEs(u.lastSeenAt, now)}
+                  </Text>
+                </View>
+              ))
+            ) : (
+              <Text style={styles.small}>{tab === 'live' ? 'Nadie con la app abierta en los últimos minutos.' : today ? 'Nadie ha entrado hoy todavía.' : ''}</Text>
+            )}
+          </Card>
+          <BigButton title="Cerrar" variant="secondary" onPress={onClose} />
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
 
 function Chip({ status, reason }) {
   const c = statusChip(status);
@@ -39,6 +106,7 @@ function Tile({ label, value, tone }) {
 }
 
 export default function AdminScreen({ onBack, onForbidden, offlineRanges }) {
+  const [showConnected, setShowConnected] = useState(false); // v1.2
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -145,7 +213,8 @@ export default function AdminScreen({ onBack, onForbidden, offlineRanges }) {
       <Header title="Modo administrador" icon="🛡️" onBack={onBack} />
       <View style={land ? styles.split : styles.flex}>
       <ScrollView ref={scrollRef} style={styles.flex} contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={false} onRefresh={load} />}>
-        <View style={styles.hero}>
+        {/* v1.2: fondo sólido bajo el degradado: si la tarjeta crecía, el texto blanco de abajo quedaba sobre blanco */}
+        <View style={[styles.hero, { backgroundColor: emergencies ? '#8E0D17' : '#14335C' }]}>
           <Gradient colors={emergencies ? gradients.heroDanger : gradients.hero} radius={20} />
           <Text style={styles.heroTitle}>{emergencies ? `🚨 ${emergencies} ${emergencies === 1 ? 'emergencia activa' : 'emergencias activas'}` : '✅ Sin emergencias activas'}</Text>
           <Text style={styles.heroSub}>
@@ -162,6 +231,8 @@ export default function AdminScreen({ onBack, onForbidden, offlineRanges }) {
           <Tile label="Emergencias hoy" value={totals.emergenciesToday} tone="danger" />
           <Tile label="Usuarios" value={totals.users} />
         </View>
+
+        <BigButton title="👥 Ver conectados (en vivo y hoy)" variant="secondary" onPress={() => setShowConnected(true)} style={{ marginTop: 10 }} />
 
         <TelegramAdminCard />
         <SubscriptionAdminCard />
@@ -256,6 +327,7 @@ export default function AdminScreen({ onBack, onForbidden, offlineRanges }) {
       </ScrollView>
       {land ? <View style={{ width: Math.round(win.width * 0.48) }}>{mapView}</View> : null}
       </View>
+      <ConnectedModal visible={showConnected} online={data ? data.online : []} now={now} onClose={() => setShowConnected(false)} />
     </View>
   );
 }
@@ -264,6 +336,11 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   body: { padding: sizes.pad, paddingBottom: 40 },
   hero: { borderRadius: 20, padding: 14, overflow: 'hidden', ...shadow },
+  tabs: { flexDirection: 'row', margin: sizes.pad, marginBottom: 0, backgroundColor: colors.surfaceMuted, borderRadius: 14, padding: 4 },
+  tab: { flex: 1, minHeight: 44, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  tabOn: { backgroundColor: colors.navy },
+  tabText: { fontSize: 15, fontWeight: '700', color: colors.text },
+  tabTextOn: { color: colors.white },
   heroTitle: { color: colors.white, fontSize: 18, fontWeight: '700' },
   heroSub: { color: '#D6E4F3', fontSize: 14, fontWeight: '500', marginTop: 4 },
   error: { color: colors.red, fontWeight: '600', fontSize: 15, marginTop: 8 },

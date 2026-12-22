@@ -21,7 +21,8 @@ const K = {
   // v0.5
   conditions: 'ks.conditions', // último "tiempo actual" de la barra superior
   tutorialDone: 'ks.tutorialDone', // el tutorial se mostró una vez
-  celebrated: 'ks.celebrated.', // + uid: ids de medallas/niveles ya celebrados
+  celebrated: 'ks.celebrated2.', // + uid: ids de medallas/niveles ya celebrados (v1.2: medallas nuevas, se vuelve a marcar en silencio)
+  sizeStats: 'ks.sizeStats', // v1.2: promedios de talla por especie (último valor bajado)
   chatRead: 'ks.chatLastRead.', // + uid: último id de chat visto
   walkieAuto: 'ks.walkieAutoplay', // '0' = no reproducir audios automáticamente
   // v0.6
@@ -179,6 +180,8 @@ export async function setTutorialDoneFor(uid) {
 // null = nunca se guardó (primera vez en este teléfono: se marcan en silencio)
 export const getCelebrated = (uid) => getJSON(K.celebrated + (uid || 'anon'), null);
 export const setCelebrated = (uid, ids) => setJSON(K.celebrated + (uid || 'anon'), ids || []);
+export const getSizeStats = () => getJSON(K.sizeStats, null);
+export const setSizeStats = (v) => setJSON(K.sizeStats, v || {});
 export async function getChatLastRead(uid) {
   const v = Number(await AsyncStorage.getItem(K.chatRead + (uid || 'anon')));
   return Number.isFinite(v) ? v : 0;

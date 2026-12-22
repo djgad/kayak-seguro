@@ -84,7 +84,7 @@ export default function Celebration({ data, onClose }) {
   }, [visible, pop]);
   if (!data) return null;
   const medals = data.medals || [];
-  const speciesMedals = medals.filter((m) => m.kind === 'species');
+  const speciesMedals = medals.filter((m) => m.kind !== 'rank');
   const title = data.levelUp ? `¡Subiste al nivel ${data.levelUp.level}!` : medals.length > 1 ? '¡Nuevas medallas!' : '¡Nueva medalla!';
   const shown = [...medals.filter((m) => m.kind === 'rank' && data.levelUp && m.level === data.levelUp.level), ...speciesMedals].slice(0, 4);
   const scale = pop.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] });

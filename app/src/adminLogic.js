@@ -63,6 +63,7 @@ function drawerItems(ctx = {}) {
     { id: 'mapa', icon: '🗺️', label: 'Mapa', section: 'Navegación' },
     { id: 'chat', icon: '📻', label: 'Chat y walkie-talkie', section: 'Navegación', badge: ctx.unread > 0 ? (ctx.unread > 99 ? '99+' : String(ctx.unread)) : null },
     { id: 'mareas', icon: '🌊', label: 'Mareas y luna', section: 'Navegación' },
+    { id: 'pronostico', icon: '🗓️', label: 'Pronóstico semanal', section: 'Navegación' },
     { id: 'pique', icon: '🔥', label: 'Mapa de pique', section: 'Pesca' },
     { id: 'puntos', icon: '⭐', label: 'Mis puntos', section: 'Pesca' },
     { id: 'bitacora', icon: '📒', label: 'Bitácora', section: 'Pesca' },

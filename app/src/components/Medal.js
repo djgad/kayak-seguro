@@ -4,6 +4,7 @@
 //  - RankMedal: escudo con estrella y el número de nivel, color según el rango, y el nombre del rango.
 // Bloqueadas: en gris con un candado.
 import React from 'react';
+import { Text, View } from 'react-native';
 import Svg, { Circle, Defs, G, LinearGradient, Path, Polygon, Rect, Stop, Text as SvgText } from 'react-native-svg';
 import { useSvgId } from './Gradient';
 
@@ -73,7 +74,7 @@ function Banner({ y = 99, text, fill, locked }) {
   );
 }
 
-export function SpeciesMedal({ species = 'otra', tier = 'bronce', tierColor = '#B5793A', tierLight = '#E3B07A', color = '#7F8C8D', label, size = 96, locked }) {
+export function SpeciesMedal({ species = 'otra', tier = 'bronce', tierColor = '#B5793A', tierLight = '#E3B07A', color = '#7F8C8D', label, size = 96, locked, xl }) {
   const id = useSvgId('m');
   const ring = locked ? GREY.ring : tierColor;
   const ringLight = locked ? GREY.ringLight : tierLight;
@@ -81,7 +82,10 @@ export function SpeciesMedal({ species = 'otra', tier = 'bronce', tierColor = '#
   const inner2 = locked ? GREY.inner2 : '#1D4E89';
   const fish = locked ? GREY.fish : color;
   const f = FISH[FISH_OF[species] || 'normal'];
-  const stars = tier === 'oro' ? 3 : tier === 'plata' ? 2 : 1;
+  // v1.2: 1 a 5 estrellas (bronce, plata, oro, platino, diamante)
+  const stars = { bronce: 1, plata: 2, oro: 3, platino: 4, diamante: 5 }[tier] || 1;
+  const sR = stars > 3 ? 3.9 : 4.6;
+  const sGap = stars > 3 ? 9 : 11;
   return (
     <Svg width={size} height={size * 1.2} viewBox="0 0 100 120">
       <Defs>
@@ -126,9 +130,18 @@ export function SpeciesMedal({ species = 'otra', tier = 'bronce', tierColor = '#
       )}
       {/* Estrellas del nivel (1 bronce, 2 plata, 3 oro) */}
       {Array.from({ length: stars }).map((_, i) => {
-        const cx = 50 + (i - (stars - 1) / 2) * 11;
-        return <Polygon key={i} points={star(cx, 46, 4.6, 2)} fill={locked ? '#E0E5EA' : '#FFE08A'} stroke={shade(ring, -0.45)} strokeWidth={0.8} />;
+        const cx = 50 + (i - (stars - 1) / 2) * sGap;
+        return <Polygon key={i} points={star(cx, 46, sR, sR * 0.43)} fill={locked ? '#E0E5EA' : tier === 'diamante' ? '#C9F2FF' : '#FFE08A'} stroke={shade(ring, -0.45)} strokeWidth={0.8} />;
       })}
+      {/* v1.2: medallas de talla llevan la marca XL */}
+      {xl ? (
+        <G>
+          <Circle cx="80" cy="44" r="10" fill={locked ? GREY.banner : '#FF8A00'} stroke="#FFFFFF" strokeWidth={1.5} />
+          <SvgText x="80" y="47.6" fontSize="9.5" fontWeight="bold" fill="#FFFFFF" textAnchor="middle">
+            XL
+          </SvgText>
+        </G>
+      ) : null}
       <Banner text={label} fill={locked ? GREY.banner : shade(ring, -0.2)} locked={locked} />
     </Svg>
   );
@@ -175,11 +188,47 @@ export function RankMedal({ level = 2, rank = '', color = '#1D4E89', size = 96, 
   );
 }
 
+// v1.2 — Logro: hexágono del color del nivel con un ícono
+export function AchievementMedal({ emoji = '🏅', tierColor = '#B5793A', tierLight = '#E3B07A', label, size = 96, locked }) {
+  const id = useSvgId('a');
+  const c = locked ? GREY.ring : tierColor;
+  const l = locked ? GREY.ringLight : tierLight;
+  const hex = 'M50 8 L86 29 L86 71 L50 92 L14 71 L14 29 Z';
+  const hexIn = 'M50 17 L78 33.5 L78 66.5 L50 83 L22 66.5 L22 33.5 Z';
+  return (
+    <View style={{ width: size, height: size * 1.2 }}>
+      <Svg width={size} height={size * 1.2} viewBox="0 0 100 120">
+        <Defs>
+          <LinearGradient id={`${id}h`} x1="0" y1="0" x2="1" y2="1">
+            <Stop offset="0" stopColor={l} />
+            <Stop offset="0.5" stopColor={c} />
+            <Stop offset="1" stopColor={shade(c, -0.35)} />
+          </LinearGradient>
+        </Defs>
+        <Path d={hex} fill={`url(#${id}h)`} stroke={shade(c, -0.45)} strokeWidth={1.5} />
+        <Path d={hexIn} fill={locked ? GREY.inner : '#0B2545'} stroke={shade(l, 0.2)} strokeWidth={1.5} />
+        {locked ? <Padlock x={50} y={52} /> : null}
+        <Banner text={label} fill={locked ? GREY.banner : shade(c, -0.2)} locked={locked} />
+      </Svg>
+      {!locked ? (
+        <Text
+          style={{ position: 'absolute', top: size * 0.3, left: 0, right: 0, textAlign: 'center', fontSize: size * 0.3, lineHeight: size * 0.38 }}
+          accessible={false}
+        >
+          {emoji}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 // Elige el dibujo según el objeto medalla de gameLogic
 export default function Medal({ medal, size = 96, locked }) {
   if (!medal) return null;
   const isLocked = locked !== undefined ? locked : !medal.unlocked;
   if (medal.kind === 'rank') return <RankMedal level={medal.level} rank={medal.rank} color={medal.color} size={size} locked={isLocked} />;
+  if (medal.kind === 'achievement')
+    return <AchievementMedal emoji={medal.emoji} tierColor={medal.tierColor} tierLight={medal.tierLight} label={medal.label} size={size} locked={isLocked} />;
   return (
     <SpeciesMedal
       species={medal.species}
@@ -190,6 +239,7 @@ export default function Medal({ medal, size = 96, locked }) {
       label={medal.label}
       size={size}
       locked={isLocked}
+      xl={medal.kind === 'size'}
     />
   );
 }

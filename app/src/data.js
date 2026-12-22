@@ -442,6 +442,16 @@ export const api = {
     return data || {};
   },
 
+  // ---------- v1.2: medallas por talla y conectados de hoy ----------
+  async sizeStats() {
+    return rpc('species_size_stats');
+  },
+  async adminSeenToday() {
+    const r = await rpc('admin_seen_today');
+    const v = Array.isArray(r) && r.length && r[0] && r[0].admin_seen_today !== undefined ? r[0].admin_seen_today : r;
+    return Array.isArray(v) ? v : [];
+  },
+
   // ---------- v1.0: prueba gratis y suscripción ----------
   async access() {
     return parseAccess(await rpc('kayak_access'));

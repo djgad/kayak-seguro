@@ -10,7 +10,7 @@ import { formatUTM } from '../lib/utm';
 import { TIDE_NOTE, daysText, moonInfo, tideHeightText, tideSummary } from '../tideMoonLogic';
 import { relativeTimeEs } from '../chatLogic';
 
-export default function TidesScreen({ tides, loading, position, onRefresh, onRequestPosition, onBack }) {
+export default function TidesScreen({ tides, loading, position, onRefresh, onRequestPosition, onOpenForecast, onBack }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const iv = setInterval(() => setNow(Date.now()), 60000);
@@ -35,6 +35,11 @@ export default function TidesScreen({ tides, loading, position, onRefresh, onReq
     <View style={styles.root}>
       <Header title="Mareas y luna" icon="🌊" onBack={onBack} />
       <ScrollView contentContainerStyle={[styles.body, land && styles.bodyLand]} refreshControl={<RefreshControl refreshing={!!loading} onRefresh={onRefresh} />}>
+        {onOpenForecast ? (
+          <View style={land ? { width: '100%' } : null}>
+            <BigButton title="🗓️ Mareas, luna y tiempo de lunes a domingo en todo Chile" variant="secondary" onPress={onOpenForecast} />
+          </View>
+        ) : null}
         <View style={land ? styles.col : null}>
           <Card>
             <Text style={styles.label}>Marea</Text>

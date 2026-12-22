@@ -48,7 +48,7 @@ import { playZarpeMusic, useZarpeMusicPlaying } from './src/zarpeMusic';
 import { cachedConditions, fetchConditions, quickPoint } from './src/conditions';
 import { conditionsTexts, needsRefresh } from './src/conditionsLogic';
 import { CHAT_POLL_IDLE_MS, CHAT_POLL_OPEN_MS, countUnread, maxId, mergeMessages, parseChatRows, relativeTimeEs, validateChatBody } from './src/chatLogic';
-import { catchPoints, gameState, newUnlocks } from './src/gameLogic';
+import { catchPoints, gameState, newUnlocks, parseSizeStats } from './src/gameLogic';
 // v0.6
 import { NOT_LIVE_TEXT, isNotLiveError } from './src/piqueLogic';
 import { moonInfo, tideCacheKey, tideSummary } from './src/tideMoonLogic';
@@ -83,6 +83,7 @@ import AdminScreen from './src/screens/AdminScreen';
 import MapScreen from './src/screens/MapScreen';
 import PiqueScreen from './src/screens/PiqueScreen';
 import TidesScreen from './src/screens/TidesScreen';
+import ForecastScreen from './src/screens/ForecastScreen';
 import SpotsScreen from './src/screens/SpotsScreen';
 import SpotForm from './src/components/SpotForm';
 
@@ -743,7 +744,36 @@ export default function App() {
     const ids = new Set(allCatches.map((c) => c.id));
     return [...queuedList.filter((q) => !ids.has(q.id)), ...allCatches];
   }, [allCatches, catchQueue]);
-  const game = useMemo(() => gameState(allCatchList), [allCatchList]);
+  // v1.2: promedio de talla por especie (medallas de talla). Se usa el último guardado mientras llega el nuevo.
+  const [sizeStats, setSizeStats] = useState(null);
+  const [sizeStatsReady, setSizeStatsReady] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    storage
+      .getSizeStats()
+      .then((v) => alive && v && setSizeStats(v))
+      .catch(() => {});
+    if (!token) {
+      setSizeStatsReady(true);
+      return () => {
+        alive = false;
+      };
+    }
+    api
+      .sizeStats()
+      .then((r) => {
+        if (!alive) return;
+        const v = parseSizeStats(r);
+        setSizeStats(v);
+        storage.setSizeStats(v).catch(() => {});
+      })
+      .catch(() => {})
+      .finally(() => alive && setSizeStatsReady(true));
+    return () => {
+      alive = false;
+    };
+  }, [token]);
+  const game = useMemo(() => gameState(allCatchList, sizeStats || {}), [allCatchList, sizeStats]);
 
   // ---------- v0.6: compartir capturas (mapa de pique), puntos de pesca y mareas ----------
   const shareRef = useRef(share);
@@ -837,7 +867,7 @@ export default function App() {
   // Celebraciones: una sola vez por medalla/nivel (guardado en el teléfono). La primera vez en este teléfono
   // se marcan en silencio las que ya tenías.
   useEffect(() => {
-    if (!catchesReady || !userId) return;
+    if (!catchesReady || !userId || !sizeStatsReady) return;
     let alive = true;
     (async () => {
       if (!celebratedRef.current) {
@@ -860,7 +890,7 @@ export default function App() {
     return () => {
       alive = false;
     };
-  }, [game, catchesReady, userId]);
+  }, [game, catchesReady, userId, sizeStatsReady]);
 
   // v1.1: si el administrador le puso una clave temporal, primero debe elegir una contraseña nueva
   const [mustChangePw, setMustChangePw] = useState(false);
@@ -1579,6 +1609,9 @@ export default function App() {
       case 'mareas':
         openSub('tides', from);
         break;
+      case 'pronostico':
+        openSub('forecast', from);
+        break;
       case 'juego':
         loadAllCatches();
         openSub('game', from);
@@ -1631,6 +1664,7 @@ export default function App() {
       pique: 'pique',
       spots: 'puntos',
       tides: 'mareas',
+      forecast: 'pronostico',
     }[screen] || null;
 
   // ---------- Render ----------
@@ -1740,9 +1774,12 @@ export default function App() {
         position={anyPos}
         onRefresh={() => refreshTides({ force: true })}
         onRequestPosition={() => refreshTides({ ask: true, force: true })}
+        onOpenForecast={() => openSub('forecast', 'tides')}
         onBack={closeSub}
       />
     );
+  } else if (screen === 'forecast') {
+    content = <ForecastScreen position={anyPos} onBack={closeSub} />;
   } else if (screen === 'spots') {
     content = (
       <SpotsScreen
@@ -1860,6 +1897,7 @@ export default function App() {
         onSpots={() => openSub('spots', 'dashboard')}
         spotsCount={allSpots.length}
         onTides={() => openSub('tides', 'dashboard')}
+        onForecast={() => openSub('forecast', 'dashboard')}
         moon={moonInfo(new Date())}
         tides={tides ? { ...tides, summary: tides.series ? tideSummary(tides.series, Date.now()) : null } : null}
         tidesLoading={tidesLoading}

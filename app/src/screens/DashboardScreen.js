@@ -131,6 +131,7 @@ export default function DashboardScreen({
   onSpots,
   spotsCount,
   onTides,
+  onForecast,
   moon,
   tides,
   tidesLoading,
@@ -158,8 +159,19 @@ export default function DashboardScreen({
     <ScrollView style={styles.root} contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} />}>
       <View style={wide ? styles.topRow : null}>
         <View style={wide ? styles.topMain : null}>
-          <View style={styles.hero}>
+          <View style={[styles.hero, { backgroundColor: heroColors[1] || '#1D4E89' }]}>
             <Gradient colors={heroColors} radius={18} />
+            {game ? (
+              <Pressable onPress={onGame} style={styles.xpRow} accessibilityRole="button" accessibilityLabel={`Nivel ${game.level}, ${game.rank}. Abrir juego y medallas`}>
+                <Text style={styles.xpText} numberOfLines={1}>
+                  🏅 Nivel {game.level} · {game.rank}
+                </Text>
+                <View style={styles.xpTrack}>
+                  <View style={[styles.xpFill, { width: `${Math.max(3, Math.round((game.progress || 0) * 100))}%` }]} />
+                </View>
+                <Text style={styles.xpPct}>{game.maxed ? 'máx.' : `${Math.round((game.progress || 0) * 100)}%`}</Text>
+              </Pressable>
+            ) : null}
             <Text style={styles.hello}>
               {greeting()}
               {firstName ? `, ${firstName}` : ''} 👋
@@ -212,6 +224,7 @@ export default function DashboardScreen({
         <Tile width={tileW} icon="🏅" label="Medallas" sub={game ? `${game.unlockedCount}/${game.totalMedals}` : null} onPress={onGame} />
         <Tile width={tileW} icon="🧭" label="Volver a casa" sub={trip ? 'cámara' : 'en el zarpe'} onPress={onReturnHome} target={tHome} disabled={!trip} />
         <Tile width={tileW} icon="🌊" label="Mareas y luna" sub={moon ? `${moon.emoji} ${moon.illuminationPct}%` : null} onPress={onTides} />
+        {onForecast ? <Tile width={tileW} icon="🗓️" label="Pronóstico" sub="lunes a domingo" onPress={onForecast} /> : null}
         <Tile width={tileW} icon="🆘" label="SOS" sub="cómo funciona" onPress={onSosInfo} target={tSos} tone="danger" />
       </View>
 
@@ -268,6 +281,12 @@ const styles = StyleSheet.create({
   topMain: { flex: 1.2 },
   topSide: { flex: 1 },
   hello: { ...type.title, color: colors.white },
+  // v1.2: barra de progreso del juego sobre el saludo
+  xpRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
+  xpText: { color: '#FFE2B0', fontSize: 13, fontWeight: '700', flexShrink: 1, maxWidth: '55%' },
+  xpTrack: { flex: 1, height: 8, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.25)', overflow: 'hidden' },
+  xpFill: { height: 8, borderRadius: 4, backgroundColor: colors.orange },
+  xpPct: { color: colors.white, fontSize: 12, fontWeight: '700', minWidth: 32, textAlign: 'right' },
   statusRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 8 },
   statusPill: { backgroundColor: 'rgba(255,255,255,0.18)', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, borderWidth: 1, borderColor: 'rgba(255,255,255,0.4)' },
   statusPillText: { color: colors.white, fontSize: 15, fontWeight: '700' },
