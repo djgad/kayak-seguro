@@ -1,5 +1,26 @@
 # Checklist para publicar Kayak Seguro en Google Play
 
+## Resumen rápido (22 dic 2026): tus pasos en orden
+Lo que puedo hacer yo ya está listo: versión 1.1.2 para Play (sin SMS automático ni ubicación en segundo plano, con
+aviso de ubicación y sin cobro hasta conectar Google Play Billing), textos de la ficha en español e inglés, ícono 512,
+gráfico destacado 1024x500, Seguridad de los datos, clasificación de contenido, guion del video y configuración de la
+suscripción. Archivos de imagen y script: carpeta `entregas/play-store` del proyecto.
+
+1. **Clave de subida:** ejecuta `crear-clave-subida.ps1` en tu PC y crea los 4 secretos en GitHub (el script te guía).
+2. **Correo público:** dime qué correo de contacto quieres mostrar en Play y en la política de privacidad (puede ser
+   uno nuevo, como kayakseguro.app@gmail.com) y lo pongo en las páginas.
+3. **Cuenta de Play Console:** créala en https://play.google.com/console (US$ 25, verificación de identidad).
+4. **Compilar el AAB:** GitHub → Actions → *AAB Google Play* → *Run workflow*; descarga el artefacto `.aab`.
+5. **Crear la app** en Play Console y subir el `.aab` a **Prueba interna** (acepta Play App Signing).
+6. **Contenido de la app:** copia las respuestas de `store-listing.md`, `data-safety.md` y `permissions.md`.
+7. **Ficha de la tienda:** textos de `store-listing.md`, ícono y gráfico de `entregas/play-store`, y 4 a 6 capturas
+   tomadas en tu teléfono.
+8. **Prueba cerrada:** si tu cuenta es personal y nueva, 12 testers durante 14 días seguidos (ver §7).
+9. **Enviar a revisión** y después pedir acceso a producción.
+10. **Suscripción:** cuando la app esté en prueba interna, crea `kayak_plus` según `billing.md` y te aviso para
+    conectar el cobro en la app.
+
+
 Lo que ya está listo en el repositorio está marcado ✅. Lo que tienes que hacer tú (Diego) está marcado ☐.
 
 ## 0. Ya preparado en el repo
@@ -18,7 +39,10 @@ Lo que ya está listo en el repositorio está marcado ✅. Lo que tienes que hac
 - ☐ Definir el correo de contacto público y reemplazar **`[correo de contacto]`** y **`[nombre del responsable]`** en `docs/*.html` y `store-listing.md`.
 
 ## 2. Clave de subida (upload key) y secretos de GitHub
-En un computador con Java (JDK 17) instalado:
+**Forma fácil en Windows:** ejecuta `docs/play-store/crear-clave-subida.ps1` (clic derecho → Ejecutar con PowerShell).
+Si no tienes Java, el script te da el comando `winget install --id Microsoft.OpenJDK.17 -e`.
+
+Forma manual, en un computador con Java (JDK 17) instalado:
 ```bash
 keytool -genkeypair -v -storetype JKS -keystore upload-keystore.jks \
   -alias upload -keyalg RSA -keysize 2048 -validity 10000 \

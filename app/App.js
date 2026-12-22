@@ -40,7 +40,8 @@ import { addSosAlarmListener, startSosAlarm, stopSosAlarm } from './src/sosAlarm
 import { sendEmergencySms } from './src/smsAlert';
 import { checkForUpdate, downloadAndInstall, selfUpdateEnabled, updateQuestion } from './src/updater';
 import { showUpdateBadge } from './src/updateLogic';
-import { LOCKED_MENU, isMenuLocked, isScreenLocked } from './src/accessLogic';
+import { LOCKED_MENU, isMenuLocked, isScreenLocked, subscriptionsEnabled } from './src/accessLogic';
+import Constants from 'expo-constants';
 import SubscriptionScreen from './src/screens/SubscriptionScreen';
 import { playZarpeMusic, useZarpeMusicPlaying } from './src/zarpeMusic';
 // v0.5
@@ -86,6 +87,7 @@ import SpotsScreen from './src/screens/SpotsScreen';
 import SpotForm from './src/components/SpotForm';
 
 const OPEN_STATUSES = ['active', 'alarm', 'returning', 'emergency'];
+const SUBSCRIPTIONS = subscriptionsEnabled((Constants.expoConfig && Constants.expoConfig.extra) || {});
 const NEARBY_POLL_MS = 10000;
 const TRIP_POLL_MS = 15000;
 const HEARTBEAT_MS = 60000;
@@ -599,11 +601,12 @@ export default function App() {
   }, [token, appActive, refreshConditions]);
 
   // v1.0: prueba gratis de 15 días y suscripción. Sin datos no se bloquea nada.
+  // v1.1.2: en la versión de Google Play queda apagado hasta conectar Google Play Billing (ver accessLogic).
   const [access, setAccess] = useState(null);
   const accessRef = useRef(null);
   accessRef.current = access;
   useEffect(() => {
-    if (!token || !appActive) return undefined;
+    if (!token || !appActive || !SUBSCRIPTIONS) return undefined;
     let alive = true;
     api
       .access()

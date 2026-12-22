@@ -34,6 +34,7 @@ import {
   pickHeading,
   screenRotationFromGravity,
 } from '../arLogic';
+import { ensureLocationDisclosure } from '../locationDisclosure';
 import {
   ALIGNED_DEG,
   cameraHeadingFromAccelMag,
@@ -229,7 +230,7 @@ function usePosition(myPos, watchGps) {
     (async () => {
       try {
         let perm = await Location.getForegroundPermissionsAsync();
-        if (!perm.granted && perm.canAskAgain !== false) perm = await Location.requestForegroundPermissionsAsync();
+        if (!perm.granted && perm.canAskAgain !== false && (await ensureLocationDisclosure())) perm = await Location.requestForegroundPermissionsAsync();
         if (!alive) return;
         if (!perm.granted) {
           setGpsDenied(true);

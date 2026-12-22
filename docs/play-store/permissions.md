@@ -11,16 +11,23 @@ Hay dos compilaciones (ver `app/app.config.js`):
 
 Permisos bloqueados en **las dos** variantes (no se usan): `SYSTEM_ALERT_WINDOW`, `READ/WRITE_EXTERNAL_STORAGE`, `ACTIVITY_RECOGNITION`.
 
-## 1. Por qué la versión de Play no lleva SEND_SMS
+## 1. Por qué la versión de Play no lleva SEND_SMS (revisado el 22 dic 2026)
 
-Google Play trata `SEND_SMS` (junto con READ/RECEIVE_SMS y el Registro de llamadas) como **permiso de alto riesgo**. Sólo lo acepta si la app es la **app de SMS predeterminada** del teléfono o si su caso de uso está en la lista de **excepciones** de la política "Uso de permisos de SMS o Registro de llamadas", y hay que llenar la *Declaración de permisos* en Play Console. Las excepciones permitidas son acotadas (p. ej. apps de copia de seguridad, de bloqueo de spam, "Proxy calls"...). Existe una de "emergencia/seguridad", pero Google la evalúa caso a caso, pide un video y suele rechazar apps nuevas de desarrolladores sin historial; además mientras se revisa, la versión queda bloqueada.
+Google Play trata `SEND_SMS` como permiso de alto riesgo: sólo lo acepta en la app de SMS predeterminada o en las
+excepciones de la política *Uso de permisos de SMS o Registro de llamadas*
+(https://support.google.com/googleplay/android-developer/answer/10208820). Esa lista **sí** incluye
+"Alertas de seguridad física o emergencia" (*apps que envían alertas por SMS en situaciones de emergencia*), pero con
+condiciones: el SMS debe ser la función principal, **no debe existir otra forma de hacerlo**, hay que llenar la
+*Declaración de permisos* y Google la revisa a mano (la versión queda detenida mientras tanto).
 
-Conclusión: la variante `play` quita `SEND_SMS` y usa alternativas que no necesitan permiso:
-- WhatsApp con el mensaje listo (ya existe).
-- Avisos del servidor por WhatsApp Cloud API / correo (outbox / email_outbox), que no dependen del teléfono.
-- **App de Mensajes con el texto y los contactos listos** (`expo-sms` o el enlace `sms:`), el usuario toca Enviar. `sendEmergencySms()` lo hace solo si `expo-sms` está instalado (`npx expo install expo-sms`) y la app está abierta; si no, `openEmergencySmsComposer()` lo hace desde un botón.
+Kayak Seguro ya tiene otra forma: el **aviso automático por Telegram sale del servidor** aunque el teléfono se moje o se
+apague, y el SMS/WhatsApp con el texto listo se abre para que el usuario toque Enviar. Es probable que Google use eso
+para negar la excepción, y un rechazo atrasa toda la publicación.
 
-Si más adelante se quiere pedir la excepción, se puede compilar `play` con `SEND_SMS` (quitarlo de `PLAY_BLOCKED` en `app.config.js`), llenar la declaración y adjuntar el video. **Recomendación: publicar primero sin SMS automático.**
+**Recomendación:** publicar primero la variante `play` sin `SEND_SMS` (como está). Cuando la app ya esté aprobada,
+se puede probar la excepción en una actualización: quitar `SEND_SMS` de `PLAY_BLOCKED` en `app.config.js`, llenar la
+declaración ("Alertas de seguridad física o emergencia") con un video del SMS automático al no confirmar el regreso.
+Si Google la rechaza, la versión anterior sigue publicada. El APK de GitHub mantiene el SMS automático.
 
 ## 2. Por qué la versión de Play no lleva ACCESS_BACKGROUND_LOCATION
 
@@ -62,6 +69,8 @@ Para cada uno se pide un **enlace a video** (YouTube no listado o Drive público
 Sensores (acelerómetro, brújula): no tienen permiso en Android y se procesan sólo en el teléfono.
 
 ### 3.4 Aviso destacado (Prominent disclosure)
+✅ Implementado en la v1.1.2 (`app/src/locationDisclosure.js`): aparece una vez, antes del diálogo de permiso de Android, en español o inglés.
+
 Antes del diálogo de ubicación, Play exige un aviso **dentro de la app** que diga qué datos, para qué y que se usan también con la pantalla apagada. Texto sugerido (pantalla/modal antes de pedir permiso al primer zarpe):
 
 > **Kayak Seguro usa tu ubicación durante el zarpe**

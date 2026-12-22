@@ -5,6 +5,7 @@ import * as Location from 'expo-location';
 import { getConditions, setConditions } from './storage';
 import { currentUrl, marineCurrentUrl, parseCurrent } from './conditionsLogic';
 import { locationToPoint } from './logic';
+import { ensureLocationDisclosure } from './locationDisclosure';
 
 async function getJson(url, ms = 12000) {
   const c = new AbortController();
@@ -33,7 +34,7 @@ export const cachedConditions = () => getConditions();
 export async function quickPoint({ ask = false } = {}) {
   try {
     let perm = await Location.getForegroundPermissionsAsync();
-    if (!perm.granted && ask) perm = await Location.requestForegroundPermissionsAsync();
+    if (!perm.granted && ask && perm.canAskAgain !== false && (await ensureLocationDisclosure())) perm = await Location.requestForegroundPermissionsAsync();
     if (!perm.granted) return null;
     const last = await Location.getLastKnownPositionAsync({ maxAge: 10 * 60000 });
     if (last) return locationToPoint(last);

@@ -16,6 +16,7 @@ import { localEmergencyDue } from './smsLogic';
 import { locationToPoint, chunk } from './logic';
 import { colors } from './theme';
 import { tr } from './i18n'; // v1.1: avisos en el idioma elegido
+import { ensureLocationDisclosure } from './locationDisclosure';
 
 export const BACKGROUND_TASK = 'kayak-seguro-ubicacion';
 
@@ -160,6 +161,7 @@ export async function flushQueue() {
 export async function ensureForegroundPermission() {
   const cur = await Location.getForegroundPermissionsAsync();
   if (cur.granted) return true;
+  if (cur.canAskAgain !== false && !(await ensureLocationDisclosure())) return false;
   const res = await Location.requestForegroundPermissionsAsync();
   return res.granted;
 }

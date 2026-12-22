@@ -71,3 +71,11 @@ test('Recuperar contraseña: textos del ingreso traducidos', () => {
   );
   I.setLangRaw('es');
 });
+
+test('Play: sin Google Play Billing no se cobra ni se bloquea nada', () => {
+  const AC = require('../src/accessLogic.js');
+  assert.strictEqual(AC.subscriptionsEnabled({ distribution: 'play', billing: false }), false);
+  assert.strictEqual(AC.subscriptionsEnabled({ distribution: 'play', billing: true }), true);
+  assert.strictEqual(AC.subscriptionsEnabled({ distribution: 'github' }), true);
+  assert.strictEqual(AC.subscriptionsEnabled({}), true);
+});

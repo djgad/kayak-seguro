@@ -3,6 +3,9 @@
 'use strict';
 
 const EN = {
+ "Kayak Seguro usa tu ubicación durante el zarpe": "Kayak Seguro uses your location during a trip",
+ "Mientras tengas un zarpe abierto, la app registra tu posición GPS, también con la pantalla apagada o usando otras apps, para guardar tu ruta y enviar tu última posición a tus contactos de emergencia si no confirmas tu regreso o activas SOS. Otros kayakistas con zarpe abierto cerca verán tu nombre y posición en el mapa. El registro termina cuando marcas \"Llegué a tierra\".": "While you have an open trip, the app records your GPS position, also with the screen off or while using other apps, to save your route and send your last position to your emergency contacts if you don't confirm your return or you trigger SOS. Other kayakers with an open trip nearby will see your name and position on the map. Recording ends when you tap \"I'm back on land\".",
+ "Continuar": "Continue",
  "¿Olvidaste tu contraseña?": "Forgot your password?",
  "Escribe arriba el correo de tu cuenta y vuelve a tocar \"¿Olvidaste tu contraseña?\".": "Type your account email above and tap \"Forgot your password?\" again.",
  "Enviar correo": "Send email",

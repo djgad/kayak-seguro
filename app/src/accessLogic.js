@@ -42,4 +42,11 @@ function trialNotice(access) {
   return d <= 1 ? 'Tu prueba gratis termina hoy.' : `Te quedan ${d} días de prueba gratis.`;
 }
 
-module.exports = { LOCKED_SCREENS, LOCKED_MENU, parseAccess, isScreenLocked, isMenuLocked, formatClp, trialNotice };
+// v1.1.2 — En la versión de Google Play el cobro sólo puede hacerse con Google Play Billing. Mientras no esté
+// conectado (expo.extra.billing !== true), esa versión no bloquea nada ni muestra la pantalla de suscripción.
+function subscriptionsEnabled(extra) {
+  const e = extra || {};
+  return e.distribution !== 'play' || e.billing === true;
+}
+
+module.exports = { subscriptionsEnabled, LOCKED_SCREENS, LOCKED_MENU, parseAccess, isScreenLocked, isMenuLocked, formatClp, trialNotice };

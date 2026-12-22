@@ -106,6 +106,8 @@ module.exports = ({ config }) => {
       backgroundLocation: !isPlay,
       // v0.8: botón "Buscar actualización" (descarga el APK de GitHub). En Play la tienda actualiza sola.
       selfUpdate: !isPlay,
+      // v1.1.2: cobro en Play sólo con Google Play Billing; mientras no esté conectado, todo gratis en Play.
+      billing: false,
       updateRepo: 'djgad/kayak-seguro',
     },
   };
