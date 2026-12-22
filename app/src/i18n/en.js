@@ -3,6 +3,12 @@
 'use strict';
 
 const EN = {
+ "¿Olvidaste tu contraseña?": "Forgot your password?",
+ "Escribe arriba el correo de tu cuenta y vuelve a tocar \"¿Olvidaste tu contraseña?\".": "Type your account email above and tap \"Forgot your password?\" again.",
+ "Enviar correo": "Send email",
+ "Revisa tu correo": "Check your email",
+ "Ya pediste un correo hace poco. Espera un minuto e intenta de nuevo.": "You asked for an email a moment ago. Wait a minute and try again.",
+ "No se pudo enviar el correo. Intenta de nuevo.": "Couldn't send the email. Try again.",
  "🔑 Contraseñas de usuarios": "🔑 User passwords",
  "Si alguien no puede entrar, búscalo por su correo. Lo mejor es enviarle un link para que elija él mismo su contraseña nueva.": "If someone can't sign in, look them up by email. It's best to send them a link so they choose their new password themselves.",
  "Buscar cuenta": "Find account",
@@ -971,6 +977,10 @@ const EN = {
 
 // Trozos fijos de textos con datos variables ("Te quedan 3 días…")
 const EN_FRAGMENTS = {
+ "Te enviaremos un correo a ": "We'll send an email to ",
+ " con un link para elegir una contraseña nueva.": " with a link to choose a new password.",
+ "Si tienes una cuenta en Kayak Seguro, te llegará un link a ": "If you have a Kayak Seguro account, you'll get a link at ",
+ " para elegir tu contraseña nueva. Revisa también la carpeta de spam.": " to choose your new password. Check your spam folder too.",
  "Usa al menos ": "Use at least ",
  "Usa como máximo ": "Use at most ",
  " caracteres.": " characters.",

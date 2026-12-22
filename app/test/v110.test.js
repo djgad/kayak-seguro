@@ -61,3 +61,13 @@ test('Contraseñas: aviso de clave temporal y correo válido', () => {
   assert.strictEqual(PW.validEmail(' pescador@correo.cl '), true);
   assert.strictEqual(PW.validEmail('pescador@correo'), false);
 });
+
+test('Recuperar contraseña: textos del ingreso traducidos', () => {
+  I.setLangRaw('en');
+  assert.strictEqual(I.tr('¿Olvidaste tu contraseña?'), 'Forgot your password?');
+  assert.strictEqual(
+    I.tr('Te enviaremos un correo a ana@correo.cl con un link para elegir una contraseña nueva.'),
+    "We'll send an email to ana@correo.cl with a link to choose a new password.",
+  );
+  I.setLangRaw('es');
+});

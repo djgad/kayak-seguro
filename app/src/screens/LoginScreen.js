@@ -22,6 +22,7 @@ import * as Crypto from 'expo-crypto';
 import { BigButton } from '../components/ui';
 import { colors, sizes } from '../theme';
 import { auth } from '../data';
+import { validEmail } from '../passwordLogic';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -173,6 +174,32 @@ export default function LoginScreen({ onLoggedIn, onOpenSettings }) {
     }
   };
 
+  // v1.1.1: recuperar la contraseña con un link al correo
+  const forgot = () => {
+    const e = email.trim().toLowerCase();
+    if (!validEmail(e)) {
+      Alert.alert('¿Olvidaste tu contraseña?', 'Escribe arriba el correo de tu cuenta y vuelve a tocar "¿Olvidaste tu contraseña?".');
+      return;
+    }
+    Alert.alert('¿Olvidaste tu contraseña?', `Te enviaremos un correo a ${e} con un link para elegir una contraseña nueva.`, [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Enviar correo',
+        onPress: async () => {
+          setBusy(true);
+          try {
+            await auth.requestPasswordReset(e);
+            Alert.alert('Revisa tu correo', `Si tienes una cuenta en Kayak Seguro, te llegará un link a ${e} para elegir tu contraseña nueva. Revisa también la carpeta de spam.`);
+          } catch (err) {
+            Alert.alert('No se pudo enviar el correo', err.message);
+          } finally {
+            setBusy(false);
+          }
+        },
+      },
+    ]);
+  };
+
   const onGoogleToken = async (idToken, rawNonce) => {
     setBusy(true);
     try {
@@ -220,6 +247,12 @@ export default function LoginScreen({ onLoggedIn, onOpenSettings }) {
       {mode === 'register' ? <LoginField label="Nombre" value={name} onChangeText={setName} placeholder="Ej: Juan Pérez" autoCapitalize="words" /> : null}
       <LoginField label="Correo" value={email} onChangeText={setEmail} placeholder="tu@correo.cl" autoCapitalize="none" autoCorrect={false} keyboardType="email-address" />
       <LoginField label="Contraseña" value={password} onChangeText={setPassword} placeholder="••••••" secureTextEntry autoCapitalize="none" />
+
+      {mode === 'login' ? (
+        <Pressable onPress={forgot} disabled={busy} style={styles.forgot} accessibilityRole="button" hitSlop={8}>
+          <Text style={styles.linkText}>¿Olvidaste tu contraseña?</Text>
+        </Pressable>
+      ) : null}
 
       <BigButton title={asAdmin ? 'Ingresar como administrador' : mode === 'login' ? 'Ingresar' : 'Crear cuenta'} onPress={submit} loading={busy} style={styles.mainBtn} />
       {!asAdmin ? (
@@ -338,6 +371,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
   },
   mainBtn: { marginTop: 10 },
+  forgot: { alignSelf: 'flex-end', minHeight: 40, justifyContent: 'center', paddingHorizontal: 4 },
   orRow: { flexDirection: 'row', alignItems: 'center', marginVertical: 2 },
   orLine: { flex: 1, height: 1, backgroundColor: 'rgba(255,255,255,0.25)' },
   or: { textAlign: 'center', fontSize: sizes.font, color: '#E6E9F2', marginHorizontal: 10 },

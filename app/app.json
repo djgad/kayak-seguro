@@ -2,7 +2,7 @@
   "expo": {
     "name": "Kayak Seguro",
     "slug": "kayak-seguro",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -29,7 +29,7 @@
         "RECORD_AUDIO",
         "android.permission.SEND_SMS"
       ],
-      "versionCode": 17
+      "versionCode": 18
     },
     "web": {
       "favicon": "./assets/favicon.png"

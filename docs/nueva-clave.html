@@ -22,32 +22,40 @@
 <body>
 <div class="card" id="form" style="display:none">
   <div class="icon">🔑</div>
-  <h1>Elige tu contraseña nueva</h1>
-  <p>Para tu cuenta de <b>Kayak Seguro</b>.</p>
-  <label for="p1">Contraseña nueva (mínimo 8 caracteres)</label>
+  <h1 data-t="Choose your new password">Elige tu contraseña nueva</h1>
+  <p data-t="For your &lt;b&gt;Kayak Seguro&lt;/b&gt; account.">Para tu cuenta de <b>Kayak Seguro</b>.</p>
+  <label for="p1" data-t="New password (at least 8 characters)">Contraseña nueva (mínimo 8 caracteres)</label>
   <input id="p1" type="password" autocomplete="new-password" minlength="8">
-  <label for="p2">Repítela</label>
+  <label for="p2" data-t="Repeat it">Repítela</label>
   <input id="p2" type="password" autocomplete="new-password" minlength="8">
   <p class="msg" id="msg"></p>
-  <button id="save">Guardar contraseña</button>
+  <button id="save" data-t="Save password">Guardar contraseña</button>
 </div>
 <div class="card" id="done" style="display:none">
   <div class="icon">✅</div>
-  <h1>¡Contraseña cambiada!</h1>
-  <p>Ya puedes ingresar a Kayak Seguro con tu correo y tu contraseña nueva.</p>
-  <a class="btn" href="kayakseguro://login">Abrir Kayak Seguro</a>
+  <h1 data-t="Password changed!">¡Contraseña cambiada!</h1>
+  <p data-t="You can now sign in to Kayak Seguro with your email and new password.">Ya puedes ingresar a Kayak Seguro con tu correo y tu contraseña nueva.</p>
+  <a class="btn" href="kayakseguro://login" data-t="Open Kayak Seguro">Abrir Kayak Seguro</a>
 </div>
 <div class="card" id="err" style="display:none">
   <div class="icon">⚠️</div>
-  <h1>El enlace ya no sirve</h1>
-  <p>Es posible que ya lo hayas usado o que haya vencido. Pide uno nuevo al administrador de Kayak Seguro.</p>
-  <a class="btn" href="kayakseguro://login">Abrir Kayak Seguro</a>
+  <h1 data-t="This link no longer works">El enlace ya no sirve</h1>
+  <p data-t="You may have already used it or it expired. Ask for a new one in the app with &quot;Forgot your password?&quot;.">Es posible que ya lo hayas usado o que haya vencido. Pide uno nuevo desde la app con "¿Olvidaste tu contraseña?".</p>
+  <a class="btn" href="kayakseguro://login" data-t="Open Kayak Seguro">Abrir Kayak Seguro</a>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"></script>
 <script>
   // Página del link "elegir contraseña nueva" que el administrador envía desde la app. La contraseña va
   // directo a Supabase (Kayak Seguro no la guarda ni la ve). La clave de abajo es la pública del proyecto.
   (function () {
+    // Español o inglés según el idioma del navegador
+    var EN = !/^es/i.test(navigator.language || 'es');
+    var T = function (es, en) { return EN ? en : es; };
+    if (EN) {
+      document.documentElement.lang = 'en';
+      document.title = 'New password · Kayak Seguro';
+      Array.prototype.forEach.call(document.querySelectorAll('[data-t]'), function (el) { el.innerHTML = el.getAttribute('data-t'); });
+    }
     var show = function (id) {
       ['form', 'done', 'err'].forEach(function (x) { document.getElementById(x).style.display = x === id ? 'block' : 'none'; });
     };
@@ -63,12 +71,12 @@
     });
     document.getElementById('save').onclick = function () {
       var a = document.getElementById('p1').value, b = document.getElementById('p2').value, msg = document.getElementById('msg');
-      if (a.length < 8) { msg.textContent = 'Usa al menos 8 caracteres.'; return; }
-      if (a !== b) { msg.textContent = 'Las dos contraseñas no son iguales.'; return; }
+      if (a.length < 8) { msg.textContent = T('Usa al menos 8 caracteres.', 'Use at least 8 characters.'); return; }
+      if (a !== b) { msg.textContent = T('Las dos contraseñas no son iguales.', "The two passwords don't match."); return; }
       var btn = this; btn.disabled = true; msg.textContent = '';
       sb.auth.updateUser({ password: a, data: { must_change_password: false } }).then(function (r) {
         btn.disabled = false;
-        if (r.error) { msg.textContent = /same|different/i.test(r.error.message) ? 'Debe ser distinta de la anterior.' : 'No se pudo guardar. Prueba con otra contraseña.'; return; }
+        if (r.error) { msg.textContent = /same|different/i.test(r.error.message) ? T('Debe ser distinta de la anterior.', 'It must be different from the old one.') : T('No se pudo guardar. Prueba con otra contraseña.', "Couldn't save it. Try another password."); return; }
         document.getElementById('p1').value = ''; document.getElementById('p2').value = '';
         sb.auth.signOut();
         show('done');

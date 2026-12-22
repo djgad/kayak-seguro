@@ -24,6 +24,7 @@ import { rowToSpot, spotToRow } from './spotsLogic';
 import * as FS from 'expo-file-system/legacy';
 
 const CONFIRM_URL = 'https://djgad.github.io/kayak-seguro/cuenta-confirmada.html';
+const RESET_URL = 'https://djgad.github.io/kayak-seguro/nueva-clave.html'; // v1.1.1: elegir contraseña nueva
 import { mergeContactEmails, toContactPayload } from './contactLogic';
 import { getContactsCache, setContactsCache } from './storage';
 
@@ -135,6 +136,19 @@ export const auth = {
   async signIn(email, password) {
     const data = await authCall(supabase.auth.signInWithPassword({ email, password }));
     return { token: data.session.access_token, user: publicUser(data.user) };
+  },
+  // v1.1.1: "¿Olvidaste tu contraseña?" → Supabase envía un correo con un link a nueva-clave.html.
+  // Por seguridad la respuesta es la misma exista o no la cuenta.
+  async requestPasswordReset(email) {
+    ensure();
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: RESET_URL });
+    if (error) {
+      const m = String(error.message || '');
+      if (/rate|limit|seconds|security purposes/i.test(m)) throw new ApiError('Ya pediste un correo hace poco. Espera un minuto e intenta de nuevo.', 429);
+      if (/fetch|network|timeout|abort/i.test(m)) throw new ApiError('Sin conexión. Intenta de nuevo cuando tengas señal.', 0);
+      throw new ApiError('No se pudo enviar el correo. Intenta de nuevo.', error.status);
+    }
+    return true;
   },
   async signInWithGoogle(idToken, nonce) {
     const data = await authCall(supabase.auth.signInWithIdToken({ provider: 'google', token: idToken, nonce: nonce || undefined }));
