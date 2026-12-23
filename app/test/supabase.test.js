@@ -30,7 +30,7 @@ test('toApiError: sin red => status 0 (reintentar); sesión vencida => 401; sin 
   }
   assert.strictEqual(S.toApiError({ code: 'PGRST301', message: 'JWT expired' }, 401).status, 401);
   assert.strictEqual(S.toApiError({ code: '', message: 'x' }, 401).status, 401);
-  assert.match(S.toApiError({ code: 'PGRST202', message: 'Could not find the function' }, 404).message, /migración 0001/);
+  assert.match(S.toApiError({ code: 'PGRST202', message: 'Could not find the function' }, 404).message, /actualización de la base de datos/);
   assert.strictEqual(S.toApiError({ code: '42501', message: 'permission denied' }, 403).status, 403);
   assert.strictEqual(S.toApiError({ code: 'XX000', message: 'boom' }, 500).status, 500);
 });

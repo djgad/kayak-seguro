@@ -37,7 +37,7 @@ function toApiError(error, status) {
     return new ApiError('Tu sesión expiró. Vuelve a ingresar.', 401, e);
   }
   if (code === 'PGRST202' || code === '42883' || code === 'PGRST205' || code === '42P01') {
-    return new ApiError('La base de datos de Kayak Seguro no está instalada en Supabase (falta la migración 0001).', 404, e);
+    return new ApiError('Falta instalar una actualización de la base de datos de Kayak Seguro en Supabase. Avísale al administrador.', 404, e);
   }
   if (code === '42501' || status === 403) return new ApiError('No tienes permiso para esta acción.', 403, e);
   if (!status && (NETWORK_RE.test(raw) || !code)) {

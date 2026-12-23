@@ -691,7 +691,7 @@ async function storageRun(promise) {
     }
     if (status === 413 || /size|too large/i.test(raw)) throw new ApiError('El archivo es muy pesado para subirlo.', 413, e);
     if (status === 401 || status === 403 || /row-level security|unauthorized/i.test(raw)) throw new ApiError('No tienes permiso para subir o escuchar este audio.', 403, e);
-    if (/bucket not found/i.test(raw)) throw new ApiError('Falta crear el almacenamiento del walkie-talkie en Supabase.', 404, e);
+    if (/bucket not found/i.test(raw)) throw new ApiError('Falta instalar la actualización de Kayak Seguro en Supabase (versión 1.3). Avísale al administrador.', 404, e);
     throw new ApiError(raw || 'Error al subir o leer el audio.', status || 400, e);
   }
   markOk();

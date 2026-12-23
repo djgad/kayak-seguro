@@ -3,6 +3,8 @@
 'use strict';
 
 const EN = {
+ "Falta instalar la actualización de Kayak Seguro en Supabase (versión 1.3). Avísale al administrador.": "The Kayak Seguro update (version 1.3) is not installed in Supabase yet. Let the administrator know.",
+ "Falta instalar una actualización de la base de datos de Kayak Seguro en Supabase. Avísale al administrador.": "A Kayak Seguro database update is not installed in Supabase yet. Let the administrator know.",
  "En el mar": "At sea",
  "Volviendo a tierra": "Heading back to shore",
  "Hora de llegada vencida": "Arrival time passed",
