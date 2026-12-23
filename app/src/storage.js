@@ -270,3 +270,7 @@ export async function clearSession() {
   // Las zonas de mapa, la capa elegida, los ajustes de vuelco y el interruptor de SMS se conservan (son del teléfono, no de la cuenta).
   await AsyncStorage.multiRemove([K.serverUrl, K.token, K.user, K.trip, K.queue, K.alarmIds, K.sosPending, K.catchQueue, K.spotQueue, K.smsLog, K.contactsCache, K.adminSession]);
 }
+
+// v1.3: la página de la wincha RA dijo que este teléfono no tiene ARCore (se oculta el botón)
+export const getArUnsupported = async () => (await AsyncStorage.getItem('ks.arUnsupported')) === '1';
+export const setArUnsupported = (v) => AsyncStorage.setItem('ks.arUnsupported', v ? '1' : '0');

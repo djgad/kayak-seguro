@@ -6,6 +6,7 @@ import { BigButton, Card, Header, SectionTitle } from '../components/ui';
 import TelegramAdminCard from '../components/TelegramAdminCard';
 import SubscriptionAdminCard from '../components/SubscriptionAdminCard';
 import PasswordAdminCard from '../components/PasswordAdminCard';
+import ChatTtlAdminCard from '../components/ChatTtlAdminCard';
 import Gradient from '../components/Gradient';
 import KayakMap from '../components/MapView';
 import { colors, gradients, shadow, sizes } from '../theme';
@@ -237,6 +238,7 @@ export default function AdminScreen({ onBack, onForbidden, offlineRanges }) {
         <TelegramAdminCard />
         <SubscriptionAdminCard />
         <PasswordAdminCard />
+        <ChatTtlAdminCard />
         <SectionTitle>Zarpes abiertos ({open.length})</SectionTitle>
         {loading && !data ? <ActivityIndicator size="large" color={colors.navy} style={{ margin: 20 }} /> : null}
         {data && !open.length ? <Text style={styles.small}>No hay zarpes abiertos en este momento.</Text> : null}

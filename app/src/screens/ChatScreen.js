@@ -1,4 +1,5 @@
-// v0.5 — Chat y walkie-talkie con los kayakistas a menos de 10 km (mensajes de las últimas 24 h).
+// v0.5 — Chat y walkie-talkie con los kayakistas a menos de 10 km. v1.3: los mensajes duran las horas que fije el
+// administrador (6 h por defecto) y se borran solos; cada mensaje muestra la foto de perfil de su autor.
 // - Texto: escribir y "Enviar".
 // - Walkie-talkie: mantener presionado el botón redondo para grabar (máx. 60 s) y soltar para enviar.
 // - "Reproducir audios automáticamente": los audios nuevos que llegan con la pantalla abierta suenan en orden.
@@ -32,7 +33,9 @@ import {
   meterLevel,
   pendingAutoplay,
   relativeTimeEs,
+  ttlText,
 } from '../chatLogic';
+import Avatar from '../components/Avatar';
 
 const RECORDING_OPTIONS = { ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true };
 const BARS = 18;
@@ -41,9 +44,16 @@ const MIC_TEXT = 'Kayak Seguro usa el micrófono para el walkie-talkie con kayak
 function Bubble({ m, now, playing, loading, onPlay }) {
   return (
     <View style={[styles.bubbleRow, m.mine ? styles.rowMine : styles.rowOther]}>
+      {!m.mine ? <Avatar path={m.avatarPath} name={m.userName} size={32} style={styles.avatar} /> : null}
       <View style={[styles.bubble, m.mine ? styles.bubbleMine : styles.bubbleOther]}>
         <Text style={styles.meta} numberOfLines={1}>
-          <Text style={styles.name}>{m.mine ? 'Tú' : m.userName}</Text>
+          {m.mine ? (
+            <Text style={styles.name}>Tú</Text>
+          ) : (
+            <Text notr style={styles.name}>
+              {m.userName}
+            </Text>
+          )}
           {!m.mine && m.distanceKm !== null ? ` · ${formatKmAway(m.distanceKm)}` : ''} · {relativeTimeEs(m.createdAt, now)}
         </Text>
         {m.audioPath ? (
@@ -62,7 +72,11 @@ function Bubble({ m, now, playing, loading, onPlay }) {
             </View>
           </Pressable>
         ) : null}
-        {m.body ? <Text style={styles.body}>{m.body}</Text> : null}
+        {m.body ? (
+          <Text notr style={styles.body}>
+            {m.body}
+          </Text>
+        ) : null}
       </View>
     </View>
   );
@@ -81,6 +95,7 @@ export default function ChatScreen({
   onToggleAutoplay,
   sinceId,
   loaded,
+  ttlHours,
 }) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -338,7 +353,7 @@ export default function ChatScreen({
 
   const info = (
     <View style={styles.info}>
-      <Text style={styles.infoText}>📍 Kayakistas a menos de {CHAT_RADIUS_KM} km · últimas 24 h</Text>
+      <Text style={styles.infoText}>📍 Kayakistas a menos de {CHAT_RADIUS_KM} km · los mensajes se borran solos después de {ttlText(ttlHours)}</Text>
       <View style={styles.autoRow}>
         <Text style={styles.autoText}>Reproducir audios automáticamente</Text>
         <Switch
@@ -484,7 +499,8 @@ const styles = StyleSheet.create({
   emptyText: { fontSize: 16, color: colors.textSoft, fontWeight: '700', textAlign: 'center', marginTop: 10 },
   bubbleRow: { flexDirection: 'row', marginVertical: 4 },
   rowMine: { justifyContent: 'flex-end' },
-  rowOther: { justifyContent: 'flex-start' },
+  rowOther: { justifyContent: 'flex-start', alignItems: 'flex-end' },
+  avatar: { marginRight: 6, marginBottom: 2 },
   bubble: { maxWidth: '84%', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 9, ...shadow, elevation: 2 },
   bubbleMine: { backgroundColor: colors.orangeSoft, borderBottomRightRadius: 4 },
   bubbleOther: { backgroundColor: colors.card, borderBottomLeftRadius: 4 },

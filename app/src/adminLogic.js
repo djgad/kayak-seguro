@@ -68,6 +68,7 @@ function drawerItems(ctx = {}) {
     { id: 'puntos', icon: '⭐', label: 'Mis puntos', section: 'Pesca' },
     { id: 'bitacora', icon: '📒', label: 'Bitácora', section: 'Pesca' },
     { id: 'juego', icon: '🏅', label: 'Juego y medallas', section: 'Pesca' },
+    { id: 'ranking', icon: '🏆', label: 'Ranking del pez más grande', section: 'Pesca' },
     { id: 'contactos', icon: '🆘', label: 'Contactos de emergencia', section: 'Seguridad' },
     { id: 'offline', icon: '📥', label: 'Mapas sin conexión', section: 'Seguridad' },
     { id: 'tutorial', icon: '🎓', label: 'Tutorial', section: 'Ayuda' },

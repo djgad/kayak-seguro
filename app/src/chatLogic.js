@@ -5,6 +5,11 @@
 const CHAT_RADIUS_KM = 10;
 const CHAT_MAX_CHARS = 500;
 const CHAT_KEEP = 200; // mensajes que se guardan en memoria
+// v1.3 — Los mensajes duran DEFAULT_CHAT_TTL_HOURS (el administrador lo cambia en Supabase: settings.chat_ttl_hours,
+// entre 1 y 48 h). La app quita de la pantalla los vencidos y cada CHAT_FULL_REFRESH_MS vuelve a pedir la lista
+// completa, así también desaparecen los que se borraron en el servidor.
+const DEFAULT_CHAT_TTL_HOURS = 6;
+const CHAT_FULL_REFRESH_MS = 5 * 60000;
 const WALKIE_MAX_MS = 60000;
 const WALKIE_MIN_MS = 700;
 const CHAT_POLL_OPEN_MS = 5000;
@@ -32,7 +37,30 @@ function rowToMessage(r) {
     createdAt: r.created_at || null,
     distanceKm: Number.isFinite(dist) ? dist : null,
     mine: r.mine === true || r.mine === 'true',
+    avatarPath: typeof r.avatar_path === 'string' && r.avatar_path ? r.avatar_path : null,
   };
+}
+
+function parseChatTtl(r) {
+  const v = Array.isArray(r) ? r[0] : r;
+  const n = Number(v && typeof v === 'object' ? v.chat_ttl_hours ?? v.admin_set_chat_ttl : v);
+  return Number.isInteger(n) && n >= 1 && n <= 48 ? n : DEFAULT_CHAT_TTL_HOURS;
+}
+
+// Quita los mensajes más viejos que la duración del chat. Devuelve el mismo arreglo si no cambió nada.
+function pruneExpired(messages, ttlHours = DEFAULT_CHAT_TTL_HOURS, now = Date.now()) {
+  const list = messages || [];
+  const limit = now - (ttlHours || DEFAULT_CHAT_TTL_HOURS) * 3600000;
+  const out = list.filter((m) => {
+    const t = m && m.createdAt ? Date.parse(m.createdAt) : NaN;
+    return !Number.isFinite(t) || t > limit;
+  });
+  return out.length === list.length ? list : out;
+}
+
+function ttlText(hours) {
+  const h = hours || DEFAULT_CHAT_TTL_HOURS;
+  return h === 1 ? '1 hora' : `${h} horas`;
 }
 
 function parseChatRows(rows) {
@@ -167,6 +195,11 @@ module.exports = {
   CHAT_POLL_OPEN_MS,
   CHAT_POLL_IDLE_MS,
   rowToMessage,
+  DEFAULT_CHAT_TTL_HOURS,
+  CHAT_FULL_REFRESH_MS,
+  parseChatTtl,
+  pruneExpired,
+  ttlText,
   parseChatRows,
   mergeMessages,
   maxId,

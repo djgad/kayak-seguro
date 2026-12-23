@@ -47,7 +47,7 @@ import { playZarpeMusic, useZarpeMusicPlaying } from './src/zarpeMusic';
 // v0.5
 import { cachedConditions, fetchConditions, quickPoint } from './src/conditions';
 import { conditionsTexts, needsRefresh } from './src/conditionsLogic';
-import { CHAT_POLL_IDLE_MS, CHAT_POLL_OPEN_MS, countUnread, maxId, mergeMessages, parseChatRows, relativeTimeEs, validateChatBody } from './src/chatLogic';
+import { CHAT_FULL_REFRESH_MS, CHAT_POLL_IDLE_MS, CHAT_POLL_OPEN_MS, DEFAULT_CHAT_TTL_HOURS, countUnread, maxId, mergeMessages, parseChatRows, pruneExpired, relativeTimeEs, validateChatBody } from './src/chatLogic';
 import { catchPoints, gameState, newUnlocks, parseSizeStats } from './src/gameLogic';
 // v0.6
 import { NOT_LIVE_TEXT, isNotLiveError } from './src/piqueLogic';
@@ -84,6 +84,7 @@ import MapScreen from './src/screens/MapScreen';
 import PiqueScreen from './src/screens/PiqueScreen';
 import TidesScreen from './src/screens/TidesScreen';
 import ForecastScreen from './src/screens/ForecastScreen';
+import RankingScreen from './src/screens/RankingScreen';
 import SpotsScreen from './src/screens/SpotsScreen';
 import SpotForm from './src/components/SpotForm';
 
@@ -678,13 +679,31 @@ export default function App() {
   // Chat: cada 5 s con la pantalla del chat abierta y cada 30 s en el resto (para el contador de no leídos)
   const chatMaxRef = useRef(0);
   chatMaxRef.current = maxId(chatMessages);
+  // v1.3: los mensajes duran chatTtl horas; los vencidos salen de la pantalla y cada 5 min se pide la lista
+  // completa (así también desaparecen los borrados en el servidor).
+  const [chatTtl, setChatTtl] = useState(DEFAULT_CHAT_TTL_HOURS);
+  const chatTtlRef = useRef(DEFAULT_CHAT_TTL_HOURS);
+  chatTtlRef.current = chatTtl;
+  const chatFullAt = useRef(0);
+  useEffect(() => {
+    if (!token) return;
+    api
+      .chatTtl()
+      .then(setChatTtl)
+      .catch(() => {});
+  }, [token]);
   const pollChat = useCallback(async () => {
     const p = anyPosRef.current;
     if (!p) return;
     try {
-      const rows = await api.chatNearby(p.lat, p.lon, chatMaxRef.current);
+      const full = Date.now() - chatFullAt.current > CHAT_FULL_REFRESH_MS;
+      const rows = await api.chatNearby(p.lat, p.lon, full ? 0 : chatMaxRef.current);
       const msgs = parseChatRows(rows);
-      if (msgs.length) setChatMessages((prev) => mergeMessages(prev, msgs));
+      const ttl = chatTtlRef.current;
+      if (full) {
+        chatFullAt.current = Date.now();
+        setChatMessages(() => pruneExpired(mergeMessages([], msgs), ttl));
+      } else setChatMessages((prev) => pruneExpired(msgs.length ? mergeMessages(prev, msgs) : prev, ttl));
       setChatError(null);
       setChatLoaded(true);
     } catch (e) {
@@ -1015,7 +1034,7 @@ export default function App() {
         closeMap();
         return true;
       }
-      if (['offline', 'logbook', 'chat', 'game', 'map', 'pique', 'spots', 'tides'].includes(screen)) {
+      if (['offline', 'logbook', 'chat', 'game', 'map', 'pique', 'spots', 'tides', 'ranking'].includes(screen)) {
         if (screen === 'map') setFreeMapFocus(null);
         if (screen === 'logbook') loadAllCatches();
         setScreen(subReturn === 'trip' && tripRef.current ? 'trip' : 'dashboard');
@@ -1616,6 +1635,9 @@ export default function App() {
         loadAllCatches();
         openSub('game', from);
         break;
+      case 'ranking':
+        openSub('ranking', from);
+        break;
       case 'contactos':
         setScreen('contacts');
         break;
@@ -1732,6 +1754,7 @@ export default function App() {
           storage.setWalkieAutoplay(v).catch(() => {});
         }}
         sinceId={chatSinceId}
+        ttlHours={chatTtl}
       />
     );
   } else if (screen === 'game') {
@@ -1778,6 +1801,8 @@ export default function App() {
         onBack={closeSub}
       />
     );
+  } else if (screen === 'ranking') {
+    content = <RankingScreen onBack={closeSub} isAdmin={isAdmin} onOpenSettings={() => openSettings('ranking')} />;
   } else if (screen === 'forecast') {
     content = <ForecastScreen position={anyPos} onBack={closeSub} />;
   } else if (screen === 'spots') {

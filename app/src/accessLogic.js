@@ -3,8 +3,8 @@
 // volver a casa, mapas sin conexión, configuración y tutorial. Se bloquean los extras.
 'use strict';
 
-const LOCKED_SCREENS = ['map', 'chat', 'logbook', 'pique', 'spots', 'tides', 'game'];
-const LOCKED_MENU = ['mapa', 'chat', 'bitacora', 'pique', 'puntos', 'mareas', 'juego'];
+const LOCKED_SCREENS = ['map', 'chat', 'logbook', 'pique', 'spots', 'tides', 'game', 'ranking'];
+const LOCKED_MENU = ['mapa', 'chat', 'bitacora', 'pique', 'puntos', 'mareas', 'juego', 'ranking'];
 
 function parseAccess(r) {
   const v = Array.isArray(r) ? r[0] : r;

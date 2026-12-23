@@ -16,6 +16,7 @@ import { getSmsStatus, prepareSmsAlerts, sendTestSms, setSmsEnabled, smsErrorTex
 import ZarpeMusicRow from '../components/ZarpeMusicRow';
 import UpdateCard from '../components/UpdateCard';
 import ChangePasswordModal from '../components/ChangePasswordModal';
+import ProfileCard from '../components/ProfileCard';
 import { LANG_OPTIONS, getLang, setLang } from '../i18n';
 
 const PRIVACY_URL = 'https://djgad.github.io/kayak-seguro/privacy-policy.html';
@@ -109,6 +110,12 @@ export default function SettingsScreen({ onBack, loggedIn, share, onShareChange,
   // v0.7 (Play Store): eliminar la cuenta desde la app
   const [deleting, setDeleting] = useState(false);
   const [pwOpen, setPwOpen] = useState(false); // v1.1
+  const [me, setMe] = useState(null); // v1.3: para la tarjeta Mi perfil
+  useEffect(() => {
+    getUser()
+      .then(setMe)
+      .catch(() => {});
+  }, []);
   const confirmDelete = () =>
     Alert.alert(
       'Eliminar mi cuenta',
@@ -317,6 +324,8 @@ export default function SettingsScreen({ onBack, loggedIn, share, onShareChange,
             ))}
           </Card>
         ) : null}
+
+        {loggedIn ? <ProfileCard name={me && me.name} /> : null}
 
         <Card>
           <Text style={styles.label}>Idioma · Language</Text>

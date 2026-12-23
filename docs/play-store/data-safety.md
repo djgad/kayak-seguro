@@ -22,7 +22,8 @@ Play Console → Contenido de la app → Seguridad de los datos. Respuestas basa
 | Información personal → **Dirección de correo electrónico** | Sí | No | No | Gestión de la cuenta | Correo de la cuenta y, opcional, de contactos de emergencia. |
 | Información personal → **ID de usuario** | Sí | No | No | Gestión de la cuenta | Identificador interno de la cuenta en Supabase. |
 | Información personal → **Número de teléfono** | Sí | No | No (al menos un contacto) | Funcionalidad de la app | Son los teléfonos de los **contactos de emergencia** que ingresa el usuario. |
-| Mensajes → **Otros mensajes en la app** | Sí | No (los ven otros usuarios dentro de la app) | Sí | Funcionalidad de la app | Chat con kayakistas cercanos. |
+| Mensajes → **Otros mensajes en la app** | Sí | No (los ven otros usuarios dentro de la app) | Sí | Funcionalidad de la app | Chat con kayakistas cercanos. v1.3: se borran solos a las 6 h (configurable 1–48 h), salvo los reportados. |
+| Fotos y videos → **Fotos** | Sí | No (dentro de la app: la foto de perfil la ven otros usuarios; la foto del pez sólo si el usuario activa "Participar en el ranking") | Sí | Funcionalidad de la app | v1.3: foto de perfil (320 px) y foto de la medida del pez (respaldo para el ranking). Nunca se muestra el lugar de la captura. Se borran al eliminar la cuenta. |
 | Audio → **Grabaciones de voz o sonido** | Sí | No | Sí | Funcionalidad de la app | Clips del walkie-talkie (máx. 2 MB). |
 | Actividad en la app → **Otro contenido generado por el usuario** | Sí | No | Sí | Funcionalidad de la app | Bitácora de capturas, puntos de pesca, reportes del chat. El mapa de pique muestra sólo agregados anónimos (≥ 2 capturas por celda de ~500 m). |
 | Actividad en la app → **Otras acciones** | Sí | No | No | Funcionalidad de la app | Zarpes (hora de salida, ETA, estado), "en línea" (último latido). |

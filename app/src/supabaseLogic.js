@@ -155,6 +155,9 @@ function rowToCatch(r) {
     id: r.id, tripId: r.trip_id, userId: r.user_id, species: r.species,
     sizeCm: r.size_cm ?? null, weightKg: r.weight_kg ?? null, released: !!r.released, note: r.note ?? null,
     lat: r.lat ?? null, lon: r.lon ?? null, t: iso(r.t), utmText: r.utm_text ?? null, createdAt: iso(r.created_at),
+    // v1.3: talla medida con foto o con la wincha RA (cuenta para el ranking)
+    sizeSource: r.size_source === 'foto' ? 'foto' : 'manual', photoPath: r.photo_path ?? null,
+    measure: r.measure && typeof r.measure === 'object' ? r.measure : null, rankingHidden: r.ranking_hidden === true,
   };
 }
 
@@ -188,7 +191,25 @@ function catchToRow(tripId, userId, data) {
     row.lon = d.lon;
   }
   if (d.t) row.t = iso(d.t);
+  // v1.3: medida con foto/wincha. photo_path lo pone data.addCatch después de subir la foto.
+  if (d.sizeSource === 'foto' && d.measure && typeof d.measure === 'object') {
+    row.size_source = 'foto';
+    row.measure = d.measure;
+    if (d.photoPath) row.photo_path = String(d.photoPath);
+  }
   return row;
+}
+
+// v1.3: si la base aún no tiene las columnas nuevas, se guarda la captura sin ellas
+function stripMeasureColumns(row) {
+  const { size_source, photo_path, measure, ...rest } = row; // eslint-disable-line no-unused-vars
+  return rest;
+}
+
+function isMissingColumnError(e) {
+  const code = e && (e.code || (e.data && e.data.code) || (e.cause && e.cause.code));
+  const msg = String((e && e.message) || '');
+  return code === 'PGRST204' || code === '42703' || /column .* (does not exist|not find)|schema cache/i.test(msg);
 }
 
 // Fila de nearby_kayakers -> kayakista para el mapa. userId es un identificador opaco del zarpe (no el usuario).
@@ -234,6 +255,8 @@ module.exports = {
   rowToTrip,
   rowToCatch,
   catchToRow,
+  stripMeasureColumns,
+  isMissingColumnError,
   optNumber,
   mapKayaker,
   isAlertFresh,

@@ -11,16 +11,19 @@ import {
   isAlertFresh,
   mapKayaker,
   rowToCatch,
+  stripMeasureColumns,
+  isMissingColumnError,
   rowToTrip,
   toApiError,
 } from './supabaseLogic';
 import { createWeather } from './weatherLogic';
-import { CHAT_RADIUS_KM, base64ToBytes, walkiePath } from './chatLogic';
+import { CHAT_RADIUS_KM, base64ToBytes, parseChatTtl, walkiePath } from './chatLogic';
 import { parseAdminLive, parseIsAdmin } from './adminLogic';
 import { parseTelegramLinks } from './telegramLogic';
 import { parseAccess } from './accessLogic';
 import { mustChangePassword } from './passwordLogic';
 import { rowToSpot, spotToRow } from './spotsLogic';
+import { parseRanking } from './measureLogic';
 import * as FS from 'expo-file-system/legacy';
 
 const CONFIRM_URL = 'https://djgad.github.io/kayak-seguro/cuenta-confirmada.html';
@@ -328,9 +331,48 @@ export const api = {
   },
   weather,
   async addCatch(tripId, data) {
-    const row = catchToRow(tripId, await currentUserId(), data);
-    const saved = await run(supabase.from('catches').insert(row).select().single());
+    const uid = await currentUserId();
+    const d = { ...(data || {}) };
+    // v1.3: la foto de la medida se sube primero (catch-photos/<uid>/<hora>.jpg); si ya se subió en un intento
+    // anterior (cola sin señal), se reutiliza la ruta.
+    if (d.sizeSource === 'foto' && d.photoLocalUri && !d.photoPath) {
+      try {
+        d.photoPath = await this.uploadCatchPhoto(d.photoLocalUri);
+        data.photoPath = d.photoPath;
+      } catch (e) {
+        // sin señal: la captura queda en cola con la foto; otro error (p. ej. falta la carpeta en Supabase): se
+        // guarda la talla igual, pero como manual (sin foto no cuenta para el ranking)
+        if (!e || !e.status || e.status >= 500 || e.status === 401 || e.status === 429) throw e;
+        d.sizeSource = 'manual';
+        d.measure = null;
+      }
+    }
+    const localUri = d.photoLocalUri;
+    delete d.photoLocalUri;
+    const row = catchToRow(tripId, uid, d);
+    let saved;
+    try {
+      saved = await run(supabase.from('catches').insert(row).select().single());
+    } catch (e) {
+      if (!isMissingColumnError(e)) throw e;
+      saved = await run(supabase.from('catches').insert(stripMeasureColumns(row)).select().single());
+    }
+    if (localUri && d.photoPath) FS.deleteAsync(localUri, { idempotent: true }).catch(() => {});
     return { catch: rowToCatch(saved) };
+  },
+  async uploadCatchPhoto(uri) {
+    const uid = await currentUserId();
+    let bytes;
+    try {
+      bytes = base64ToBytes(await FS.readAsStringAsync(uri, { encoding: FS.EncodingType.Base64 }));
+    } catch (e) {
+      throw new ApiError('No se pudo leer la foto del pez en el teléfono.', 400, e);
+    }
+    if (!bytes.length) throw new ApiError('La foto del pez quedó vacía.', 400);
+    if (bytes.length > 3 * 1024 * 1024) throw new ApiError('La foto del pez es muy pesada (máximo 3 MB).', 413);
+    const path = `${uid}/${Date.now()}.jpg`;
+    await storageRun(supabase.storage.from('catch-photos').upload(path, bytes.buffer, { contentType: 'image/jpeg', upsert: false }));
+    return path;
   },
   async tripCatches(tripId) {
     const rows = await run(supabase.from('catches').select('*').eq('trip_id', tripId).order('t', { ascending: true }));
@@ -371,7 +413,7 @@ export const api = {
       p_audio_path: audioPath || null,
       p_duration_ms: typeof durationMs === 'number' ? Math.round(durationMs) : null,
     }),
-  // Últimas 24 h a menos de radiusKm, más nuevos primero (máx. 100); afterId: sólo los posteriores a ese id.
+  // Mensajes vigentes (v1.3: duran chat_ttl_hours, 6 h por defecto) a menos de radiusKm, más nuevos primero (máx. 100); afterId: sólo los posteriores a ese id.
   chatNearby: (lat, lon, afterId = 0, radiusKm = CHAT_RADIUS_KM) =>
     rpc('chat_nearby', { p_lat: lat, p_lon: lon, p_radius_km: radiusKm, p_after_id: afterId || 0 }),
   // Sube la grabación (archivo local .m4a) a walkie/<uid>/<timestamp>.m4a y devuelve la ruta.
@@ -389,6 +431,81 @@ export const api = {
     if (bytes.length > 2 * 1024 * 1024) throw new ApiError('La grabación es muy larga (máximo 2 MB).', 413);
     await storageRun(supabase.storage.from('walkie').upload(path, bytes.buffer, { contentType: 'audio/mp4', upsert: false }));
     return path;
+  },
+  // ---------- v1.3: duración de los mensajes del chat y foto de perfil ----------
+  async chatTtl() {
+    return parseChatTtl(await rpc('chat_ttl_hours'));
+  },
+  async adminSetChatTtl(hours) {
+    return parseChatTtl(await rpc('admin_set_chat_ttl', { p_hours: hours }));
+  },
+  async myAvatar() {
+    const r = await rpc('my_avatar');
+    const v = Array.isArray(r) ? r[0] : r;
+    const p = v && typeof v === 'object' ? v.my_avatar : v;
+    return typeof p === 'string' && p ? p : null;
+  },
+  // Sube la foto (ya recortada y achicada a JPEG en base64) a avatars/<uid>/<hora>.jpg, la deja como foto del
+  // perfil y borra la anterior. Devuelve la ruta nueva.
+  async uploadAvatar(base64, oldPath) {
+    const uid = await currentUserId();
+    const bytes = base64ToBytes(base64 || '');
+    if (!bytes.length) throw new ApiError('No se pudo leer la foto.', 400);
+    if (bytes.length > 1024 * 1024) throw new ApiError('La foto es muy pesada (máximo 1 MB).', 413);
+    const path = `${uid}/${Date.now()}.jpg`;
+    await storageRun(supabase.storage.from('avatars').upload(path, bytes.buffer, { contentType: 'image/jpeg', upsert: false }));
+    await rpc('set_avatar', { p_path: path });
+    if (oldPath && oldPath !== path && oldPath.startsWith(`${uid}/`)) supabase.storage.from('avatars').remove([oldPath]).catch(() => {});
+    avatarCache.delete(path);
+    return path;
+  },
+  async removeAvatar(oldPath) {
+    const uid = await currentUserId();
+    await rpc('set_avatar', { p_path: null });
+    if (oldPath && oldPath.startsWith(`${uid}/`)) supabase.storage.from('avatars').remove([oldPath]).catch(() => {});
+    return true;
+  },
+  // Link firmado (1 h) para mostrar una foto de perfil (el bucket es privado: sólo usuarios con sesión).
+  async avatarUrl(path) {
+    if (!path) return null;
+    const hit = avatarCache.get(path);
+    if (hit && Date.now() - hit.at < 50 * 60000) return hit.url;
+    const data = await storageRun(supabase.storage.from('avatars').createSignedUrl(path, 3600));
+    const url = data && data.signedUrl;
+    if (!url) return null;
+    avatarCache.set(path, { url, at: Date.now() });
+    if (avatarCache.size > 300) avatarCache.delete(avatarCache.keys().next().value);
+    return url;
+  },
+  // ---------- v1.3: ranking del pez más grande ----------
+  async myRankingOptIn() {
+    const r = await rpc('my_ranking_opt_in');
+    const v = Array.isArray(r) ? r[0] : r;
+    return (v && typeof v === 'object' ? v.my_ranking_opt_in : v) === true;
+  },
+  async setRankingOptIn(value) {
+    const r = await rpc('set_ranking_opt_in', { p_value: !!value });
+    const v = Array.isArray(r) ? r[0] : r;
+    return (v && typeof v === 'object' ? v.set_ranking_opt_in : v) === true;
+  },
+  // species: 'corvina'… o null (todas); from/to: 'AAAA-MM-DD' o null
+  async catchRanking({ species = null, from = null, to = null, limit = 30 } = {}) {
+    const rows = await rpc('catch_ranking', { p_species: species, p_from: from, p_to: to, p_limit: limit });
+    return parseRanking(rows);
+  },
+  async adminHideRanking(catchId) {
+    return rpc('admin_hide_ranking', { p_catch: catchId, p_hidden: true });
+  },
+  // Link firmado (1 h) de la foto de una captura (bucket privado 'catch-photos')
+  async catchPhotoUrl(path) {
+    if (!path) return null;
+    const key = `cp:${path}`;
+    const hit = avatarCache.get(key);
+    if (hit && Date.now() - hit.at < 50 * 60000) return hit.url;
+    const data = await storageRun(supabase.storage.from('catch-photos').createSignedUrl(path, 3600));
+    const url = data && data.signedUrl;
+    if (url) avatarCache.set(key, { url, at: Date.now() });
+    return url || null;
   },
   // Link firmado (10 min) para reproducir un audio del walkie-talkie.
   async walkieUrl(path) {
@@ -522,6 +639,8 @@ export const api = {
   async deleteMyAccount() {
     const uid = await currentUserId();
     const audiosRemoved = await removeMyWalkieAudios(uid);
+    await removeMyWalkieAudios(uid, 'avatars'); // v1.3: foto de perfil
+    await removeMyWalkieAudios(uid, 'catch-photos'); // v1.3: fotos de las medidas
     const res = await rpc('delete_my_account');
     await setContactsCache(null).catch(() => {});
     await auth.signOut();
@@ -533,15 +652,15 @@ export const deleteMyAccount = () => api.deleteMyAccount();
 
 // Borra walkie/<uid>/* con la API de Storage (la base no puede borrar los archivos, sólo su registro).
 // Si falla (sin política de borrado o sin señal) se sigue: delete_my_account borra igual los registros.
-async function removeMyWalkieAudios(uid) {
+async function removeMyWalkieAudios(uid, bucket = 'walkie') {
   let removed = 0;
   try {
     for (let round = 0; round < 50; round++) {
-      const { data, error } = await supabase.storage.from('walkie').list(uid, { limit: 100, offset: 0 });
+      const { data, error } = await supabase.storage.from(bucket).list(uid, { limit: 100, offset: 0 });
       if (error || !data || !data.length) break;
       const paths = data.filter((f) => f && f.name && f.id !== null).map((f) => `${uid}/${f.name}`);
       if (!paths.length) break;
-      const r = await supabase.storage.from('walkie').remove(paths);
+      const r = await supabase.storage.from(bucket).remove(paths);
       if (r.error || !r.data || !r.data.length) break;
       removed += r.data.length;
     }
@@ -550,6 +669,7 @@ async function removeMyWalkieAudios(uid) {
 }
 
 const signedCache = new Map();
+const avatarCache = new Map();
 
 // Supabase Storage responde { data, error } con error.status / statusCode (no SQLSTATE)
 async function storageRun(promise) {
@@ -569,7 +689,7 @@ async function storageRun(promise) {
       markFail({ status: 0 });
       throw new ApiError('No se pudo conectar con Supabase. Revisa tu señal de internet.', 0, e);
     }
-    if (status === 413 || /size|too large/i.test(raw)) throw new ApiError('La grabación es muy larga (máximo 2 MB).', 413, e);
+    if (status === 413 || /size|too large/i.test(raw)) throw new ApiError('El archivo es muy pesado para subirlo.', 413, e);
     if (status === 401 || status === 403 || /row-level security|unauthorized/i.test(raw)) throw new ApiError('No tienes permiso para subir o escuchar este audio.', 403, e);
     if (/bucket not found/i.test(raw)) throw new ApiError('Falta crear el almacenamiento del walkie-talkie en Supabase.', 404, e);
     throw new ApiError(raw || 'Error al subir o leer el audio.', status || 400, e);

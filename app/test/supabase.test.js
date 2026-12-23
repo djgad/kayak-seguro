@@ -82,7 +82,7 @@ test('catchToRow: valida como el servidor (acepta "52,5") y rowToCatch vuelve al
   assert.throws(() => S.catchToRow('t', 'u', { species: 'x', weightKg: 2000 }), /máximo 1000/);
   assert.throws(() => S.catchToRow('t', 'u', { species: 'x', released: 'si' }), /true o false/);
   const c = S.rowToCatch({ id: 'c1', trip_id: 'trp1', user_id: 'u1', species: 'corvina', size_cm: 52.5, weight_kg: null, released: true, note: null, lat: -33.05, lon: -71.62, t: '2026-12-18T16:00:00+00:00', utm_text: 'x', created_at: '2026-12-18T16:00:01+00:00' });
-  assert.deepStrictEqual(c, { id: 'c1', tripId: 'trp1', userId: 'u1', species: 'corvina', sizeCm: 52.5, weightKg: null, released: true, note: null, lat: -33.05, lon: -71.62, t: '2026-12-18T16:00:00.000Z', utmText: 'x', createdAt: '2026-12-18T16:00:01.000Z' });
+  assert.deepStrictEqual(c, { id: 'c1', tripId: 'trp1', userId: 'u1', species: 'corvina', sizeCm: 52.5, weightKg: null, released: true, note: null, lat: -33.05, lon: -71.62, t: '2026-12-18T16:00:00.000Z', utmText: 'x', createdAt: '2026-12-18T16:00:01.000Z', sizeSource: 'manual', photoPath: null, measure: null, rankingHidden: false });
 });
 
 test('mapKayaker: sólo datos públicos, con id opaco para el mapa', () => {

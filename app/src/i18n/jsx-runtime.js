@@ -23,7 +23,12 @@ function trChildren(c) {
   return c;
 }
 
+// notr: lo que escriben las personas (mensajes del chat, nombres) no se traduce; la prop no llega al componente.
 export function translateProps(type, props) {
+  if (props && props.notr !== undefined) {
+    const { notr, ...rest } = props; // eslint-disable-line no-unused-vars
+    return rest;
+  }
   if (getLang() === 'es' || !props || typeof type === 'string') return props;
   let next = null;
   for (const k of TEXT_PROPS) {
