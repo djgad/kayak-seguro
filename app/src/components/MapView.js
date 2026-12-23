@@ -191,6 +191,7 @@ const MAP_SCRIPT = `(function () {
       var o = others[id];
       if (!o) {
         o = { m: L.marker([k.lat, k.lon], { icon: icon }).addTo(map), st: st };
+        o.m.on('click', function (ev) { L.DomEvent.stopPropagation(ev); post({ type: 'kayakerTap', id: id }); });
         o.m.bindTooltip(label, { permanent: true, direction: 'top', offset: [0, -10], className: 'lbl' + (st === 'emergency' ? ' lbl-emergency' : '') });
         others[id] = o;
       } else {
@@ -437,7 +438,7 @@ function LayerSwitcher({ prefs, compact }) {
 //   pins [{lat, lon, kind: 'start'|'end', label, short}], fitKey (cambia => encuadra ruta+pines+capturas),
 //   onCenterChange({lat, lon, zoom, bounds: {south, west, north, east}}), showLayerButton (por defecto sí), compactLayerButton
 //   v0.6: zones [{id, color, sel, parts:[{layers:[{pts,fill}]}]}] (v0.9.2 manchas; aún acepta {s,w,n,e,fill}) + onZoneTap(id) (mapa de pique), spots [{id, lat, lon, name, pending}] +
-//   onSpotTap(id) (puntos favoritos), onLongPress({lat, lon}) (mantener presionado), onMapTap()
+//   onSpotTap(id) (puntos favoritos), onKayakerTap(id) (bote de otro kayakista, v1.3.1), onLongPress({lat, lon}) (mantener presionado), onMapTap()
 const KayakMap = forwardRef(function KayakMap(
   {
     me,
@@ -459,6 +460,7 @@ const KayakMap = forwardRef(function KayakMap(
     onZoneTap,
     spots,
     onSpotTap,
+    onKayakerTap,
     onLongPress,
     onMapTap,
   },
@@ -576,13 +578,15 @@ const KayakMap = forwardRef(function KayakMap(
         onZoneTap && onZoneTap(msg.id);
       } else if (msg.type === 'spotTap') {
         onSpotTap && onSpotTap(msg.id);
+      } else if (msg.type === 'kayakerTap') {
+        onKayakerTap && onKayakerTap(msg.id);
       } else if (msg.type === 'longPress') {
         if (onLongPress && typeof msg.lat === 'number') onLongPress({ lat: msg.lat, lon: msg.lon });
       } else if (msg.type === 'mapTap') {
         onMapTap && onMapTap();
       }
     },
-    [me, kayakers, follow, zone, pins, zones, spots, fitKey, prefs, send, sendOffline, sendCatches, syncTrack, onUserMoved, onCenterChange, onZoneTap, onSpotTap, onLongPress, onMapTap],
+    [me, kayakers, follow, zone, pins, zones, spots, fitKey, prefs, send, sendOffline, sendCatches, syncTrack, onUserMoved, onCenterChange, onZoneTap, onSpotTap, onKayakerTap, onLongPress, onMapTap],
   );
 
   // Con zonas descargadas la página necesita un origen file:// para poder leer las teselas locales.

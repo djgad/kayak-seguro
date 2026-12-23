@@ -87,7 +87,7 @@ test('catchToRow: valida como el servidor (acepta "52,5") y rowToCatch vuelve al
 
 test('mapKayaker: sólo datos públicos, con id opaco para el mapa', () => {
   const k = S.mapKayaker({ marker_id: 'abc123', name: 'Beto', lat: -33.05, lon: -71.62, t: '2026-12-18T16:00:00+00:00', status: 'active', distance_km: 0.8 });
-  assert.deepStrictEqual(k, { userId: 'abc123', name: 'Beto', lat: -33.05, lon: -71.62, t: '2026-12-18T16:00:00.000Z', status: 'active', distanceKm: 0.8 });
+  assert.deepStrictEqual(k, { userId: 'abc123', name: 'Beto', lat: -33.05, lon: -71.62, t: '2026-12-18T16:00:00.000Z', status: 'active', distanceKm: 0.8, speed: null, heading: null, accuracy: null, departedAt: null });
 });
 
 test('alertToEvent: avisos de la tabla alerts => eventos de antes (Socket.io)', () => {

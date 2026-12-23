@@ -85,3 +85,27 @@ test('ranking: parseRanking numera y descarta filas sin talla; períodos del mes
   assert.deepStrictEqual([p[1].from, p[1].to], ['2026-12-01', '2026-12-31']);
   assert.strictEqual(p[3].from, null);
 });
+
+test('bote en el mapa: distancia, dirección, velocidad en nudos y tiempo en el agua', () => {
+  const { kayakerInfo, durationText } = require('../src/kayakerInfoLogic');
+  const now = Date.parse('2026-12-23T12:00:00Z');
+  const me = { lat: -33.0, lon: -71.6 };
+  const k = { name: 'Pedro', lat: -33.0, lon: -71.59, t: '2026-12-23T11:59:40Z', status: 'active', speed: 1.5, heading: 90, accuracy: 8.4, departedAt: '2026-12-23T09:45:00Z' };
+  const i = kayakerInfo(k, me, now);
+  assert.match(i.distanceText, /^933 m$/);
+  assert.match(i.bearingText, /^E \(90°\)$/);
+  assert.strictEqual(i.speedText, '2,9 nudos (5,4 km/h)');
+  assert.strictEqual(i.headingText, 'E (90°)');
+  assert.strictEqual(i.accuracyText, '± 8 m');
+  assert.strictEqual(i.updatedText, 'hace 20 s');
+  assert.strictEqual(i.onWaterText, '2 h 15 min');
+  assert.strictEqual(i.stale, false);
+  const stopped = kayakerInfo({ ...k, speed: 0.1, t: '2026-12-23T11:50:00Z' }, me, now);
+  assert.strictEqual(stopped.speedText, 'Detenido');
+  assert.strictEqual(stopped.stale, true);
+  const old = kayakerInfo({ name: 'X', lat: -33, lon: -71.5, status: 'emergency' }, null, now);
+  assert.strictEqual(old.speedText, 'Sin dato');
+  assert.strictEqual(old.statusText, 'EMERGENCIA');
+  assert.strictEqual(durationText(125), '2 h 5 min');
+  assert.strictEqual(kayakerInfo({ userId: 'z' }, me, now), null);
+});

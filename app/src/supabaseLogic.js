@@ -214,7 +214,11 @@ function isMissingColumnError(e) {
 
 // Fila de nearby_kayakers -> kayakista para el mapa. userId es un identificador opaco del zarpe (no el usuario).
 function mapKayaker(r) {
-  return { userId: r.marker_id, name: r.name, lat: r.lat, lon: r.lon, t: iso(r.t), status: r.status, distanceKm: r.distance_km };
+  return {
+    userId: r.marker_id, name: r.name, lat: r.lat, lon: r.lon, t: iso(r.t), status: r.status, distanceKm: r.distance_km,
+    // v1.3.1: para la ficha del bote (null si la base aún no los entrega)
+    speed: r.speed ?? null, heading: r.heading ?? null, accuracy: r.accuracy ?? null, departedAt: r.departed_at ? iso(r.departed_at) : null,
+  };
 }
 
 function isAlertFresh(row, nowMs = Date.now()) {

@@ -3,6 +3,26 @@
 'use strict';
 
 const EN = {
+ "En el mar": "At sea",
+ "Volviendo a tierra": "Heading back to shore",
+ "Hora de llegada vencida": "Arrival time passed",
+ "EMERGENCIA": "EMERGENCY",
+ "Distancia desde ti": "Distance from you",
+ "Hacia dónde está": "Direction",
+ "Llegar hasta él": "Reach them",
+ "Velocidad": "Speed",
+ "Rumbo": "Heading",
+ "Coordenada": "Coordinate",
+ "UTM": "UTM",
+ "Precisión del GPS": "GPS accuracy",
+ "Última posición": "Last position",
+ "Tiempo en el agua": "Time on the water",
+ "Su última posición tiene más de 5 minutos: puede haberse movido o estar sin señal.": "Their last position is more than 5 minutes old: they may have moved or lost signal.",
+ "Ver en el mapa": "Show on map",
+ "Cerrar": "Close",
+ "Este kayakista ya no aparece cerca (llegó a tierra o se alejó).": "This kayaker no longer shows nearby (they reached shore or moved away).",
+ "Sin dato": "No data",
+ "Detenido": "Stopped",
  "km · los mensajes se borran solos después de": "km · messages delete themselves after",
  "Mi perfil": "My profile",
  "Kayakista": "Kayaker",
@@ -1245,6 +1265,8 @@ const EN = {
 
 // Trozos fijos de textos con datos variables ("Te quedan 3 días…")
 const EN_FRAGMENTS = {
+ " nudos (": " knots (",
+ " remando a ": " paddling at ",
  "1. Toca los dos extremos de la referencia (": "1. Tap both ends of the reference (",
  "2. Toca la boca y la punta de la cola del pez (": "2. Tap the fish's mouth and tail tip (",
  "Talla medida: ": "Measured length: ",

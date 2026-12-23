@@ -234,3 +234,47 @@ end;
 $$;
 revoke all on function public.admin_hide_ranking(uuid, boolean) from public, anon;
 grant execute on function public.admin_hide_ranking(uuid, boolean) to authenticated;
+
+-- (4) v1.3.1: al tocar el bote de otro kayakista se ve su velocidad, rumbo, precisión del GPS y hace cuánto zarpó.
+-- Sigue igual la privacidad: sólo quien tiene un zarpe abierto ve a los demás con zarpe abierto a menos de 20 km.
+drop function if exists public.nearby_kayakers(double precision, double precision, double precision);
+create function public.nearby_kayakers(p_lat double precision, p_lon double precision, p_radius_km double precision default null)
+returns table(marker_id text, name text, lat double precision, lon double precision, t timestamp with time zone, status text,
+              distance_km double precision, speed double precision, heading double precision, accuracy double precision,
+              departed_at timestamp with time zone)
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  u uuid := public._uid(); r double precision := coalesce(p_radius_km, (public._settings()).nearby_radius_km);
+  mine public.trips; clat double precision := p_lat; clon double precision := p_lon; olat double precision; olon double precision;
+begin
+  if p_lat is null or p_lon is null or p_lat < -90 or p_lat > 90 or p_lon < -180 or p_lon > 180 then
+    raise exception using message = 'lat/lon no son válidos.', errcode = 'PT400';
+  end if;
+  if r <= 0 or r > 50 then
+    raise exception using message = 'radiusKm debe ser un número entre 0 y 50.', errcode = 'PT400';
+  end if;
+  r := least(r, 20);
+  select * into mine from public.trips x where x.user_id = u and x.status <> 'arrived' order by x.departed_at desc limit 1;
+  if not found then
+    return;
+  end if;
+  olat := coalesce(mine.last_lat, mine.start_lat);
+  olon := case when mine.last_lat is null then mine.start_lon else mine.last_lon end;
+  if olat is null then
+    return;
+  end if;
+  if public._haversine_km(p_lat, p_lon, olat, olon) > 2 then
+    clat := olat; clon := olon;
+  end if;
+  return query
+    select md5(o.id::text || o.report_key), o.user_name, o.last_lat, o.last_lon, o.last_t, o.status,
+           round(public._haversine_km(clat, clon, o.last_lat, o.last_lon)::numeric, 3)::double precision,
+           o.last_speed, o.last_heading, o.last_accuracy, o.departed_at
+    from public.trips o
+    where o.status in ('active', 'alarm', 'returning', 'emergency') and o.last_lat is not null and o.user_id <> u
+      and public._haversine_km(clat, clon, o.last_lat, o.last_lon) <= r
+    order by 7;
+end;
+$$;
+revoke all on function public.nearby_kayakers(double precision, double precision, double precision) from public, anon;
+grant execute on function public.nearby_kayakers(double precision, double precision, double precision) to authenticated, service_role;

@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, Text, View, useWindowDimensions } from 'react-native';
 import { useKeepAwake } from 'expo-keep-awake';
 import KayakMap from '../components/MapView';
+import KayakerSheet from '../components/KayakerSheet';
 import { Badge, BigButton, ButtonRow, Card } from '../components/ui';
 import { ConnectionBadge } from '../components/Alerts';
 import SosButton from '../components/SosButton';
@@ -206,6 +207,10 @@ export default function TripScreen({
     return undefined;
   };
 
+  // v1.3.1: ficha del bote de otro kayakista (se busca por id en cada render para que se actualice sola)
+  const [kayakerId, setKayakerId] = useState(null);
+  const selectedKayaker = kayakerId ? (kayakers || []).find((k) => String(k.userId) === kayakerId) || { userId: kayakerId } : null;
+
   const center = () => {
     setFollow(true);
     if (me && mapRef.current) mapRef.current.center(me.lat, me.lon, 15);
@@ -266,6 +271,7 @@ export default function TripScreen({
             onUserMoved={() => setFollow(false)}
             spots={spots}
             onSpotTap={onSpotTap}
+            onKayakerTap={(id) => setKayakerId(String(id))}
             onLongPress={onLongPress}
           />
           <View style={styles.mapButtons} pointerEvents="box-none">
@@ -468,6 +474,19 @@ export default function TripScreen({
           </View>
         </View>
       </View>
+      {selectedKayaker ? (
+        <KayakerSheet
+          kayaker={selectedKayaker}
+          me={me}
+          now={now}
+          onClose={() => setKayakerId(null)}
+          onCenter={(info) => {
+            setKayakerId(null);
+            setFollow(false);
+            if (mapRef.current) mapRef.current.focus(info.lat, info.lon, info.name);
+          }}
+        />
+      ) : null}
     </View>
   );
 }
