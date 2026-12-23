@@ -92,6 +92,22 @@ async function run(promise) {
 
 const rpc = (fn, args) => run(supabase.rpc(fn, args || {}));
 
+// v1.3.3: chat_nearby_v2 / nearby_kayakers_v2 traen datos nuevos (foto del autor; velocidad y rumbo del bote).
+// Si la base todavía no las tiene, se usa la función de antes. Se recuerda para no preguntar cada 10 s.
+const v2Missing = new Set();
+async function rpcV2(fn, args) {
+  if (!v2Missing.has(fn)) {
+    try {
+      return await rpc(`${fn}_v2`, args);
+    } catch (e) {
+      const code = e && e.data && e.data.code;
+      if (code !== 'PGRST202' && code !== '42883') throw e;
+      v2Missing.add(fn);
+    }
+  }
+  return rpc(fn, args);
+}
+
 async function currentUserId() {
   ensure();
   const { data } = await supabase.auth.getSession();
@@ -317,7 +333,7 @@ export const api = {
     return { trip: fix(await rpc('arrive_trip', { p_trip: id })) };
   },
   async nearby(lat, lon, radiusKm = 5) {
-    const rows = await rpc('nearby_kayakers', { p_lat: lat, p_lon: lon, p_radius_km: radiusKm });
+    const rows = await rpcV2('nearby_kayakers', { p_lat: lat, p_lon: lon, p_radius_km: radiusKm });
     return { kayakers: (rows || []).map(mapKayaker) };
   },
   async sos(id, { lat, lon, kind = 'manual', note } = {}) {
@@ -415,7 +431,7 @@ export const api = {
     }),
   // Mensajes vigentes (v1.3: duran chat_ttl_hours, 6 h por defecto) a menos de radiusKm, más nuevos primero (máx. 100); afterId: sólo los posteriores a ese id.
   chatNearby: (lat, lon, afterId = 0, radiusKm = CHAT_RADIUS_KM) =>
-    rpc('chat_nearby', { p_lat: lat, p_lon: lon, p_radius_km: radiusKm, p_after_id: afterId || 0 }),
+    rpcV2('chat_nearby', { p_lat: lat, p_lon: lon, p_radius_km: radiusKm, p_after_id: afterId || 0 }),
   // Sube la grabación (archivo local .m4a) a walkie/<uid>/<timestamp>.m4a y devuelve la ruta.
   async uploadWalkie(uri) {
     const uid = await currentUserId();

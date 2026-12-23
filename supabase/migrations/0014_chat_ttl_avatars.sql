@@ -40,17 +40,29 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
 values ('avatars', 'avatars', false, 1048576, array['image/jpeg', 'image/png', 'image/webp'])
 on conflict (id) do update set public = false, file_size_limit = 1048576, allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp'];
 
-drop policy if exists avatars_read on storage.objects;
-create policy avatars_read on storage.objects for select to authenticated using (bucket_id = 'avatars');
-drop policy if exists avatars_insert_own on storage.objects;
-create policy avatars_insert_own on storage.objects for insert to authenticated
-  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
-drop policy if exists avatars_update_own on storage.objects;
-create policy avatars_update_own on storage.objects for update to authenticated
-  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
-drop policy if exists avatars_delete_own on storage.objects;
-create policy avatars_delete_own on storage.objects for delete to authenticated
-  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'avatars_read') then
+    create policy avatars_read on storage.objects for select to authenticated using (bucket_id = 'avatars');
+  end if;
+end $$;
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'avatars_insert_own') then
+    create policy avatars_insert_own on storage.objects for insert to authenticated
+      with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+  end if;
+end $$;
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'avatars_update_own') then
+    create policy avatars_update_own on storage.objects for update to authenticated
+      using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+  end if;
+end $$;
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'avatars_delete_own') then
+    create policy avatars_delete_own on storage.objects for delete to authenticated
+      using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+  end if;
+end $$;
 
 -- Guarda (o quita, con null) la ruta de la foto propia
 create or replace function public.set_avatar(p_path text)
@@ -75,9 +87,8 @@ $$;
 revoke all on function public.my_avatar() from public, anon;
 grant execute on function public.my_avatar() to authenticated;
 
--- ---------- chat_nearby: usa la duración configurada y entrega la foto de cada autor ----------
-drop function if exists public.chat_nearby(double precision, double precision, double precision, bigint);
-create function public.chat_nearby(p_lat double precision, p_lon double precision, p_radius_km double precision default 10, p_after_id bigint default 0)
+-- ---------- chat_nearby_v2 (la v1.3 la usa; chat_nearby queda para versiones anteriores): usa la duración configurada y entrega la foto de cada autor ----------
+create or replace function public.chat_nearby_v2(p_lat double precision, p_lon double precision, p_radius_km double precision default 10, p_after_id bigint default 0)
 returns table(id bigint, user_name text, body text, audio_path text, duration_ms integer, created_at timestamp with time zone, distance_km double precision, mine boolean, avatar_path text)
 language plpgsql stable security definer set search_path = ''
 as $$
@@ -99,8 +110,8 @@ begin
     order by c.id desc limit 100;
 end;
 $$;
-revoke all on function public.chat_nearby(double precision, double precision, double precision, bigint) from public, anon;
-grant execute on function public.chat_nearby(double precision, double precision, double precision, bigint) to authenticated;
+revoke all on function public.chat_nearby_v2(double precision, double precision, double precision, bigint) from public, anon;
+grant execute on function public.chat_nearby_v2(double precision, double precision, double precision, bigint) to authenticated;
 
 -- ---------- Limpieza automática ----------
 -- Audios vencidos del walkie (para la Edge Function chat-cleanup, que los borra con la API de Storage)
@@ -139,9 +150,6 @@ end;
 $$;
 revoke all on function public.kayak_chat_cleanup() from public, anon, authenticated;
 
-do $$ begin
-  perform cron.unschedule('kayak-chat-cleanup');
-exception when others then null; end $$;
 select cron.schedule('kayak-chat-cleanup', '*/15 * * * *', 'select public.kayak_chat_cleanup()');
 
 -- ---------- (3) v1.3: talla medida con foto y ranking del pez más grande ----------
@@ -164,20 +172,29 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
 values ('catch-photos', 'catch-photos', false, 3145728, array['image/jpeg'])
 on conflict (id) do update set public = false, file_size_limit = 3145728, allowed_mime_types = array['image/jpeg'];
 
-drop policy if exists catch_photos_read on storage.objects;
-create policy catch_photos_read on storage.objects for select to authenticated using (
-  bucket_id = 'catch-photos' and (
-    (storage.foldername(name))[1] = auth.uid()::text
-    or public.kayak_is_admin()
-    or exists (select 1 from public.catches c join public.profiles p on p.id = c.user_id
-               where c.photo_path = storage.objects.name and c.size_source = 'foto' and not c.ranking_hidden and p.ranking_opt_in)
-  ));
-drop policy if exists catch_photos_insert_own on storage.objects;
-create policy catch_photos_insert_own on storage.objects for insert to authenticated
-  with check (bucket_id = 'catch-photos' and (storage.foldername(name))[1] = auth.uid()::text);
-drop policy if exists catch_photos_delete_own on storage.objects;
-create policy catch_photos_delete_own on storage.objects for delete to authenticated
-  using (bucket_id = 'catch-photos' and (storage.foldername(name))[1] = auth.uid()::text);
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'catch_photos_read') then
+    create policy catch_photos_read on storage.objects for select to authenticated using (
+      bucket_id = 'catch-photos' and (
+        (storage.foldername(name))[1] = auth.uid()::text
+        or public.kayak_is_admin()
+        or exists (select 1 from public.catches c join public.profiles p on p.id = c.user_id
+                   where c.photo_path = storage.objects.name and c.size_source = 'foto' and not c.ranking_hidden and p.ranking_opt_in)
+      ));
+  end if;
+end $$;
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'catch_photos_insert_own') then
+    create policy catch_photos_insert_own on storage.objects for insert to authenticated
+      with check (bucket_id = 'catch-photos' and (storage.foldername(name))[1] = auth.uid()::text);
+  end if;
+end $$;
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'catch_photos_delete_own') then
+    create policy catch_photos_delete_own on storage.objects for delete to authenticated
+      using (bucket_id = 'catch-photos' and (storage.foldername(name))[1] = auth.uid()::text);
+  end if;
+end $$;
 
 create or replace function public.set_ranking_opt_in(p_value boolean)
 returns boolean language plpgsql security definer set search_path = '' as $$
@@ -236,9 +253,8 @@ revoke all on function public.admin_hide_ranking(uuid, boolean) from public, ano
 grant execute on function public.admin_hide_ranking(uuid, boolean) to authenticated;
 
 -- (4) v1.3.1: al tocar el bote de otro kayakista se ve su velocidad, rumbo, precisión del GPS y hace cuánto zarpó.
--- Sigue igual la privacidad: sólo quien tiene un zarpe abierto ve a los demás con zarpe abierto a menos de 20 km.
-drop function if exists public.nearby_kayakers(double precision, double precision, double precision);
-create function public.nearby_kayakers(p_lat double precision, p_lon double precision, p_radius_km double precision default null)
+-- nearby_kayakers_v2 (la de antes queda para versiones anteriores). Sigue igual la privacidad: sólo quien tiene un zarpe abierto ve a los demás con zarpe abierto a menos de 20 km.
+create or replace function public.nearby_kayakers_v2(p_lat double precision, p_lon double precision, p_radius_km double precision default null)
 returns table(marker_id text, name text, lat double precision, lon double precision, t timestamp with time zone, status text,
               distance_km double precision, speed double precision, heading double precision, accuracy double precision,
               departed_at timestamp with time zone)
@@ -276,5 +292,5 @@ begin
     order by 7;
 end;
 $$;
-revoke all on function public.nearby_kayakers(double precision, double precision, double precision) from public, anon;
-grant execute on function public.nearby_kayakers(double precision, double precision, double precision) to authenticated, service_role;
+revoke all on function public.nearby_kayakers_v2(double precision, double precision, double precision) from public, anon;
+grant execute on function public.nearby_kayakers_v2(double precision, double precision, double precision) to authenticated, service_role;
