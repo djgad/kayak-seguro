@@ -51,7 +51,7 @@
   <li><strong>Tus contactos de emergencia</strong>: reciben tu nombre, tu última posición, horas del zarpe y un enlace al informe del zarpe (ruta y horas) cuando hay una alerta, y un aviso cuando llegas bien o fue falsa alarma.</li>
   <li><strong>Kayakistas cercanos</strong> (otros usuarios que también tienen un zarpe abierto, a unos 5 km): mientras estás en el agua ven tu nombre y tu última posición en el mapa, para navegar acompañados. Si tienes una emergencia reciben además un aviso con tu posición para poder ayudarte. Ven también tus mensajes del chat cercano. Al marcar tu llegada dejas de aparecer.</li>
   <li><strong>Quien tenga el enlace del informe</strong>: el informe del zarpe (pensado para entregar a la Armada / Gobernación Marítima) se abre con un enlace con clave secreta. No muestra tu bitácora de pesca. Deja de abrirse 90 días después de tu llegada a tierra.</li>
-  <li><strong>Administrador de la app</strong>: puede ver los zarpes abiertos y los usuarios en línea para apoyar en emergencias, y revisa los reportes del chat.</li>
+  <li><strong>Administrador de la app</strong>: puede ver los zarpes abiertos y los usuarios en línea para apoyar en emergencias, y revisa los reportes del chat. También ve quiénes abrieron la app cada día y puede recibir un correo con tu nombre y la hora en que te conectaste (nunca tu ubicación).</li>
 </ul>
 <p><strong>Proveedores que procesan datos por cuenta nuestra</strong> (no los usan para fines propios):</p>
 <ul>
@@ -59,13 +59,14 @@
   <li><strong>Open-Meteo</strong> (pronóstico de viento, oleaje y mareas): recibe sólo coordenadas aproximadas del lugar consultado, sin tu nombre ni cuenta.</li>
   <li><strong>Proveedores de mapas</strong> (OpenStreetMap, OpenTopoMap, OpenSeaMap y Esri): al ver el mapa el teléfono les pide las imágenes de la zona visible; reciben tu dirección IP y la zona del mapa, no tu nombre.</li>
   <li><strong>Telegram</strong>: sólo para los contactos que aceptaron recibir avisos; el aviso (tu nombre, motivo, posición y hora) se entrega por la plataforma de Telegram y se aplica su política de privacidad.</li>
+  <li><strong>Resend</strong> (envío de correos): entrega al administrador el aviso de conexión (tu nombre y la hora).</li>
   <li><strong>WhatsApp (Meta) y nuestro proveedor de correo</strong>: sólo si están activados los avisos automáticos, para entregar los mensajes a tus contactos. Cuando la app abre WhatsApp para que tú envíes un mensaje, se aplica la política de privacidad de WhatsApp.</li>
 </ul>
 
 <h2>4. Dónde se guardan y por cuánto tiempo</h2>
 <ul>
   <li>Tus datos se guardan en los servidores de Supabase mientras tengas tu cuenta. Al eliminar la cuenta se borran.</li>
-  <li>Los mensajes del chat se muestran a otros durante 24 horas; se guardan hasta que elimines tu cuenta.</li>
+  <li>Los mensajes y audios del chat se borran solos a las 6 horas (el administrador puede fijar entre 1 y 48 horas), salvo los reportados, que se guardan para revisar el reporte.</li>
   <li>Los reportes del chat se conservan el tiempo necesario para revisarlos.</li>
   <li>En el teléfono quedan tu sesión, la cola de puntos sin enviar, tus contactos (para avisar aun sin internet) y los mapas sin conexión que descargues. Se borran al cerrar sesión (salvo mapas y preferencias) o al desinstalar la app. La app no hace copia de seguridad en la nube de Android.</li>
 </ul>

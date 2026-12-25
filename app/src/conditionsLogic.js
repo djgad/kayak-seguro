@@ -42,6 +42,20 @@ function wmoInfo(code) {
   return { text: row[1], icon: row[2], code: c };
 }
 
+// v1.3.5: tipo de cielo para el fondo de las tarjetas del pronóstico semanal
+function skyKind(code) {
+  const c = typeof code === 'string' && /^\d+$/.test(code) ? Number(code) : code;
+  if (typeof c !== 'number' || !Number.isFinite(c)) return null;
+  if (c === 0) return 'clear';
+  if (c === 1 || c === 2) return 'partly';
+  if (c === 3) return 'cloudy';
+  if (c === 45 || c === 48) return 'fog';
+  if ((c >= 71 && c <= 77) || c === 85 || c === 86) return 'snow';
+  if (c >= 95) return 'storm';
+  if ((c >= 51 && c <= 67) || (c >= 80 && c <= 82)) return 'rain';
+  return 'cloudy';
+}
+
 // ---------- Viento ----------
 const CARDINALS_ES = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO'];
 function cardinal(deg) {
@@ -189,6 +203,7 @@ function formatDayShort(date = new Date(), tz = TZ) {
 }
 
 module.exports = {
+  skyKind,
   TZ,
   CONDITIONS_MAX_AGE_MS,
   CONDITIONS_STALE_MS,

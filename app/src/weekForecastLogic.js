@@ -3,7 +3,7 @@
 // Lógica pura (se prueba con node --test).
 'use strict';
 
-const { wmoInfo } = require('./conditionsLogic');
+const { skyKind, wmoInfo } = require('./conditionsLogic');
 const { findTideExtrema, moonInfo, parseTideSeries } = require('./tideMoonLogic');
 
 const TZ = 'America/Santiago';
@@ -162,6 +162,7 @@ function parseWeek(forecast, marine, days, todayKey) {
       hasWeather: i !== undefined && code !== null,
       sky: sky.text,
       icon: sky.icon,
+      skyKind: skyKind(code),
       tMax: pick(fd, 'temperature_2m_max', i),
       tMin: pick(fd, 'temperature_2m_min', i),
       rainMm: pick(fd, 'precipitation_sum', i),

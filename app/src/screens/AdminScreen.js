@@ -7,6 +7,7 @@ import TelegramAdminCard from '../components/TelegramAdminCard';
 import SubscriptionAdminCard from '../components/SubscriptionAdminCard';
 import PasswordAdminCard from '../components/PasswordAdminCard';
 import ChatTtlAdminCard from '../components/ChatTtlAdminCard';
+import NotifyAdminCard from '../components/NotifyAdminCard';
 import Gradient from '../components/Gradient';
 import KayakMap from '../components/MapView';
 import { colors, gradients, shadow, sizes } from '../theme';
@@ -108,6 +109,22 @@ function Tile({ label, value, tone }) {
 
 export default function AdminScreen({ onBack, onForbidden, offlineRanges }) {
   const [showConnected, setShowConnected] = useState(false); // v1.2
+  // v1.3.5: cuántas personas abrieron la app hoy (desde las 00:00 de Chile), a la vista en el panel
+  const [todayCount, setTodayCount] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const loadToday = () =>
+      api
+        .adminSeenToday()
+        .then((l) => alive && setTodayCount(l.length))
+        .catch(() => {});
+    loadToday();
+    const iv = setInterval(loadToday, 60000);
+    return () => {
+      alive = false;
+      clearInterval(iv);
+    };
+  }, []);
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -226,6 +243,7 @@ export default function AdminScreen({ onBack, onForbidden, offlineRanges }) {
         {error ? <Text style={styles.error}>⚠ {error} (se reintenta solo)</Text> : null}
 
         <View style={styles.tiles}>
+          <Tile label="Entraron hoy" value={todayCount === null ? '…' : todayCount} />
           <Tile label="Zarpes abiertos" value={open.length} />
           <Tile label="En línea" value={data ? data.online.length : 0} />
           <Tile label="Zarpes hoy" value={totals.tripsToday} />
@@ -239,6 +257,7 @@ export default function AdminScreen({ onBack, onForbidden, offlineRanges }) {
         <SubscriptionAdminCard />
         <PasswordAdminCard />
         <ChatTtlAdminCard />
+        <NotifyAdminCard />
         <SectionTitle>Zarpes abiertos ({open.length})</SectionTitle>
         {loading && !data ? <ActivityIndicator size="large" color={colors.navy} style={{ margin: 20 }} /> : null}
         {data && !open.length ? <Text style={styles.small}>No hay zarpes abiertos en este momento.</Text> : null}

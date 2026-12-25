@@ -579,6 +579,17 @@ export const api = {
   async sizeStats() {
     return rpc('species_size_stats');
   },
+  // v1.3.5: aviso por correo al administrador cuando un usuario se conecta
+  async adminNotifyGet() {
+    const r = await rpc('admin_notify_get');
+    const v = Array.isArray(r) ? r[0] : r;
+    const c = v && v.admin_notify_get ? v.admin_notify_get : v || {};
+    return { email: c.email || null, mode: c.mode || 'off', pending: Number(c.pending) || 0, sentToday: Number(c.sentToday) || 0, lastError: c.lastError || null, lastSentAt: c.lastSentAt || null };
+  },
+  async adminNotifySet(email, mode) {
+    await rpc('admin_notify_set', { p_email: email || '', p_mode: mode });
+    return this.adminNotifyGet();
+  },
   async adminSeenToday() {
     const r = await rpc('admin_seen_today');
     const v = Array.isArray(r) && r.length && r[0] && r[0].admin_seen_today !== undefined ? r[0].admin_seen_today : r;

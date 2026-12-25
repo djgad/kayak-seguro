@@ -3,6 +3,16 @@
 'use strict';
 
 const EN = {
+ "Entraron hoy": "Signed in today",
+ "📧 Aviso por correo cuando alguien se conecta": "📧 Email notice when someone connects",
+ "Te llega el nombre y la hora (Chile), nunca la ubicación. Tus propias conexiones de administrador no avisan.": "You get the name and time (Chile), never the location. Your own admin sign-ins don't notify.",
+ "Correo": "Email",
+ "Apagado": "Off",
+ "1 por usuario al día": "1 per user per day",
+ "Cada conexión": "Every connection",
+ "Guardar correo": "Save email",
+ "Los avisos quedan en cola hasta que se agregue la clave de Resend en Supabase (Edge Functions → Secrets → RESEND_API_KEY).": "Notices stay queued until the Resend key is added in Supabase (Edge Functions → Secrets → RESEND_API_KEY).",
+ "Aviso por correo": "Email notice",
  "Sin posición GPS": "No GPS position",
  "Toca el botón para ver la información de tu zona.": "Tap the button to see info for your area.",
  "◎ Mi posición": "◎ My position",
@@ -1279,6 +1289,9 @@ const EN = {
 
 // Trozos fijos de textos con datos variables ("Te quedan 3 días…")
 const EN_FRAGMENTS = {
+ "Enviados hoy: ": "Sent today: ",
+ " · en cola: ": " · queued: ",
+ "Último error: ": "Last error: ",
  "Cerca de ": "Near ",
  "Mi posición · ": "My position · ",
  " · a ": " · ",

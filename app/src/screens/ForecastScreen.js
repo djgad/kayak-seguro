@@ -5,7 +5,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Banner, BigButton, Card, Header } from '../components/ui';
-import { colors, sizes } from '../theme';
+import { colors, isDark, sizes } from '../theme';
+import SkyBackdrop from '../components/SkyBackdrop';
 import { zoneSummary } from '../zoneLogic';
 import { cardinal } from '../conditionsLogic';
 import {
@@ -127,7 +128,8 @@ function DayCard({ day }) {
   const risk = dayRisk(day);
   const r = risk ? RISK[risk] : null;
   return (
-    <Card style={[day.past && styles.past, day.today && styles.today]}>
+    <Card style={[styles.dayCard, day.past && styles.past, day.today && styles.today]}>
+      {day.hasWeather ? <SkyBackdrop kind={day.skyKind} dark={isDark()} /> : null}
       <View style={styles.dayHead}>
         <Text style={styles.dayName}>
           {day.weekday} {day.date}
@@ -292,6 +294,7 @@ export default function ForecastScreen({ position, onLocate, onBack }) {
 }
 
 const styles = StyleSheet.create({
+  dayCard: { overflow: 'hidden' },
   root: { flex: 1, backgroundColor: colors.bg },
   body: { padding: sizes.pad, paddingBottom: 40 },
   small: { fontSize: sizes.fontSmall, color: colors.textSoft, lineHeight: 19, marginVertical: 8 },

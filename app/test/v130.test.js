@@ -125,3 +125,8 @@ test('tu zona: caleta más cercana, distancia y antigüedad del GPS', () => {
   assert.strictEqual(zoneSummary(null), null);
   assert.strictEqual(ageText('2026-12-25T09:00:00Z', now), 'hace 3 h');
 });
+
+test('pronóstico: tipo de cielo para el fondo de la tarjeta', () => {
+  const { skyKind } = require('../src/conditionsLogic');
+  assert.deepStrictEqual([0, 1, 3, 48, 63, 81, 75, 96, null].map(skyKind), ['clear', 'partly', 'cloudy', 'fog', 'rain', 'rain', 'snow', 'storm', null]);
+});
