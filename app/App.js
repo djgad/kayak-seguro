@@ -45,7 +45,7 @@ import Constants from 'expo-constants';
 import SubscriptionScreen from './src/screens/SubscriptionScreen';
 import { playZarpeMusic, useZarpeMusicPlaying } from './src/zarpeMusic';
 // v0.5
-import { cachedConditions, fetchConditions, quickPoint } from './src/conditions';
+import { cachedConditions, fetchConditions, freshPoint, quickPoint } from './src/conditions';
 import { conditionsTexts, needsRefresh } from './src/conditionsLogic';
 import { CHAT_FULL_REFRESH_MS, CHAT_POLL_IDLE_MS, CHAT_POLL_OPEN_MS, DEFAULT_CHAT_TTL_HOURS, countUnread, maxId, mergeMessages, parseChatRows, pruneExpired, relativeTimeEs, validateChatBody } from './src/chatLogic';
 import { catchPoints, gameState, newUnlocks, parseSizeStats } from './src/gameLogic';
@@ -874,6 +874,21 @@ export default function App() {
     },
     [refreshFallback],
   );
+  // v1.3.4: botón "Obtener mi posición" (mareas, pronóstico, mapas, chat…): GPS nuevo y datos de esa zona
+  const locateMe = useCallback(async () => {
+    const p = await freshPoint();
+    if (!p) {
+      Alert.alert('Ubicación', 'No se pudo obtener tu posición. Activa el GPS y el permiso de ubicación de Kayak Seguro, y prueba con cielo despejado.');
+      return null;
+    }
+    fallbackRef.current = { pos: p, at: Date.now() };
+    setFallbackPos(p);
+    if (!myPosRef.current) anyPosRef.current = p;
+    refreshTides({ force: true }).catch(() => {});
+    refreshConditions(true).catch(() => {});
+    if (tripRef.current) loadNearby();
+    return p;
+  }, [refreshTides, refreshConditions, loadNearby]);
   const tidesZone = anyPos ? tideCacheKey(anyPos.lat, anyPos.lon) : '';
   const tidesScreenOn = screen === 'dashboard' || screen === 'tides';
   useEffect(() => {
@@ -1720,7 +1735,7 @@ export default function App() {
   } else if (screen === 'contacts') {
     content = <ContactsScreen contacts={contacts} onBack={() => setScreen('dashboard')} onSaved={setContacts} />;
   } else if (screen === 'offline') {
-    content = <OfflineMapsScreen myPos={myPos} zones={zones} onZonesChanged={reloadZones} onBack={closeSub} isAdmin={isAdmin} />;
+    content = <OfflineMapsScreen myPos={anyPos} onLocate={locateMe} zones={zones} onZonesChanged={reloadZones} onBack={closeSub} isAdmin={isAdmin} />;
   } else if (screen === 'logbook') {
     content = (
       <LogbookScreen
@@ -1737,11 +1752,7 @@ export default function App() {
       <ChatScreen
         messages={chatMessages}
         position={anyPos}
-        onRequestPosition={() =>
-          refreshFallback({ ask: true, force: true }).then((p) => {
-            if (!p) Alert.alert('Ubicación', 'No se pudo obtener tu posición. Activa el GPS y el permiso de ubicación de Kayak Seguro.');
-          })
-        }
+        onRequestPosition={locateMe}
         onSendText={sendChatText}
         onSendVoice={sendChatVoice}
         onBack={closeSub}
@@ -1762,6 +1773,7 @@ export default function App() {
   } else if (screen === 'map') {
     content = (
       <MapScreen
+        onLocate={locateMe}
         myPos={anyPos}
         catches={allCatchList}
         offlineRanges={offlineRanges}
@@ -1777,6 +1789,7 @@ export default function App() {
   } else if (screen === 'pique') {
     content = (
       <PiqueScreen
+        onLocate={locateMe}
         myPos={anyPos}
         spots={spotStars}
         offlineRanges={offlineRanges}
@@ -1797,6 +1810,7 @@ export default function App() {
         position={anyPos}
         onRefresh={() => refreshTides({ force: true })}
         onRequestPosition={() => refreshTides({ ask: true, force: true })}
+        onLocate={locateMe}
         onOpenForecast={() => openSub('forecast', 'tides')}
         onBack={closeSub}
       />
@@ -1804,10 +1818,11 @@ export default function App() {
   } else if (screen === 'ranking') {
     content = <RankingScreen onBack={closeSub} isAdmin={isAdmin} onOpenSettings={() => openSettings('ranking')} />;
   } else if (screen === 'forecast') {
-    content = <ForecastScreen position={anyPos} onBack={closeSub} />;
+    content = <ForecastScreen position={anyPos} onLocate={locateMe} onBack={closeSub} />;
   } else if (screen === 'spots') {
     content = (
       <SpotsScreen
+        onLocate={locateMe}
         spots={allSpots}
         myPos={anyPos}
         loading={spotsLoading}
@@ -1922,6 +1937,8 @@ export default function App() {
         onSpots={() => openSub('spots', 'dashboard')}
         spotsCount={allSpots.length}
         onTides={() => openSub('tides', 'dashboard')}
+        position={anyPos}
+        onLocate={locateMe}
         onForecast={() => openSub('forecast', 'dashboard')}
         moon={moonInfo(new Date())}
         tides={tides ? { ...tides, summary: tides.series ? tideSummary(tides.series, Date.now()) : null } : null}

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Header } from '../components/ui';
 import KayakMap from '../components/MapView';
+import LocateBar from '../components/LocateBar';
 import { colors } from '../theme';
 import { supabaseUrl } from '../data';
 import { catchMapData } from '../catchMarkers';
@@ -11,13 +12,27 @@ import { formatUTM } from '../lib/utm';
 import { quickPoint } from '../conditions';
 
 // v0.6: spots (estrellas de Mis puntos), focus { lat, lon, label, key } (Ver en el mapa), onLongPress (guardar punto)
-export default function MapScreen({ myPos, catches, offlineRanges, onBack, onMenu, onZarpe, spots, focus, onLongPress, onSpotTap }) {
+export default function MapScreen({ myPos, catches, offlineRanges, onBack, onMenu, onZarpe, spots, focus, onLongPress, onSpotTap, onLocate }) {
   const [pos, setPos] = useState(myPos || null);
   // v0.8: en horizontal el mapa va a la izquierda (~60 %) y la información y el botón de zarpe a la derecha
   const win = useWindowDimensions();
   const landscape = win.width > win.height;
   const [searching, setSearching] = useState(!myPos);
   const mapRef = useRef(null);
+
+  // v1.3.4: si llega una posición nueva (botón "Mi posición" u otra pantalla), el mapa la usa
+  useEffect(() => {
+    if (myPos) setPos(myPos);
+  }, [myPos]);
+  const locate = async () => {
+    const p = onLocate ? await onLocate() : await quickPoint({ ask: true });
+    if (p) {
+      setPos(p);
+      setFollow(true);
+      if (mapRef.current) mapRef.current.center(p.lat, p.lon, 15);
+    }
+    return p;
+  };
 
   useEffect(() => {
     let alive = true;
@@ -74,6 +89,7 @@ export default function MapScreen({ myPos, catches, offlineRanges, onBack, onMen
           ) : null
         }
       />
+      <LocateBar compact position={pos} onLocate={locate} />
       <View style={landscape ? styles.bodyRow : styles.bodyCol}>
         <View style={[styles.map, landscape && { flex: 0, width: Math.round(win.width * 0.6) }]}>
           <KayakMap

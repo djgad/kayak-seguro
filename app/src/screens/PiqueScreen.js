@@ -8,6 +8,7 @@ import ShareCatchesRow from '../components/ShareCatchesRow';
 import KayakMap from '../components/MapView';
 import HourHistogram from '../components/HourHistogram';
 import { api, supabaseUrl } from '../data';
+import LocateBar from '../components/LocateBar';
 import { colors, shadow, type } from '../theme';
 import { splitLayout } from '../uiLogic';
 import {
@@ -31,7 +32,7 @@ import {
 
 const CACHE_MS = 5 * 60000;
 
-export default function PiqueScreen({ myPos, spots, offlineRanges, share, onShareChange, onBack, onLongPress, onSpotTap }) {
+export default function PiqueScreen({ myPos, spots, offlineRanges, share, onShareChange, onBack, onLongPress, onSpotTap, onLocate }) {
   const win = useWindowDimensions();
   const layout = splitLayout(win.width, win.height);
   const [query, setQuery] = useState(null); // { minLat, …, clamped }
@@ -48,6 +49,13 @@ export default function PiqueScreen({ myPos, spots, offlineRanges, share, onShar
   const cache = useRef(new Map());
   const centered = useRef(false);
   const mapRef = useRef(null);
+  // v1.3.4: GPS nuevo y el mapa va a tu zona
+  const locate = async () => {
+    const p = onLocate ? await onLocate() : null;
+    if (p && mapRef.current) mapRef.current.center(p.lat, p.lon, 13);
+    return p;
+  };
+  const locateBar = <LocateBar compact position={myPos} onLocate={locate} />;
 
   const me = useMemo(() => (myPos ? { lat: myPos.lat, lon: myPos.lon, accuracy: myPos.accuracy, heading: myPos.heading, speed: myPos.speed } : null), [myPos]);
 
@@ -250,6 +258,7 @@ export default function PiqueScreen({ myPos, spots, offlineRanges, share, onShar
     return (
       <View style={styles.root}>
         <Header title="Mapa de pique" icon="🔥" onBack={onBack} />
+        {locateBar}
         <View style={styles.split}>
           <ScrollView style={[styles.side, { width: layout.side }]} contentContainerStyle={styles.sideBody}>
             {detail}
@@ -264,6 +273,7 @@ export default function PiqueScreen({ myPos, spots, offlineRanges, share, onShar
   return (
     <View style={styles.root}>
       <Header title="Mapa de pique" icon="🔥" onBack={onBack} />
+      {locateBar}
       {controls}
       {map}
     </View>

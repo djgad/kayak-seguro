@@ -5,6 +5,7 @@ import { Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, u
 import { Banner, BigButton, ButtonRow, Card, Header } from '../components/ui';
 import KayakMap from '../components/MapView';
 import { supabaseUrl } from '../data';
+import LocateBar from '../components/LocateBar';
 import { colors, shadow, sizes, type } from '../theme';
 import { splitLayout } from '../uiLogic';
 import { sortSpots, spotDistanceInfo, spotsToStars } from '../spotsLogic';
@@ -59,7 +60,7 @@ function PointPicker({ visible, me, spots, offlineRanges, onPick, onClose }) {
   );
 }
 
-export default function SpotsScreen({ spots, myPos, loading, error, notLive, offlineRanges, onRefresh, onSaveHere, onNewAt, onEdit, onDelete, onGoAr, onShowMap, onBack }) {
+export default function SpotsScreen({ spots, myPos, loading, error, notLive, offlineRanges, onRefresh, onSaveHere, onNewAt, onEdit, onDelete, onGoAr, onShowMap, onBack, onLocate }) {
   const [picking, setPicking] = useState(false);
   const me = useMemo(() => (myPos ? { lat: myPos.lat, lon: myPos.lon, accuracy: myPos.accuracy, heading: myPos.heading, speed: myPos.speed } : null), [myPos]);
   const list = useMemo(() => sortSpots(spots, me), [spots, me]);
@@ -72,6 +73,9 @@ export default function SpotsScreen({ spots, myPos, loading, error, notLive, off
     <View style={styles.root}>
       <Header title="Mis puntos" icon="⭐" onBack={onBack} />
       <ScrollView contentContainerStyle={[styles.body, twoCols && styles.bodyGrid]} refreshControl={<RefreshControl refreshing={!!loading} onRefresh={onRefresh} />}>
+        <View style={twoCols ? styles.full : null}>
+          <LocateBar position={myPos} onLocate={onLocate} />
+        </View>
         <Text style={[styles.intro, twoCols && styles.full]}>Guarda tus lugares de pesca. Son privados: sólo tú los ves, como estrellas ★ en tus mapas.</Text>
         <ButtonRow style={twoCols ? styles.full : null}>
           <BigButton title="📍 Mi posición" subtitle="Guardar donde estoy" onPress={onSaveHere} />

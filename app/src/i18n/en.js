@@ -3,6 +3,18 @@
 'use strict';
 
 const EN = {
+ "Sin posición GPS": "No GPS position",
+ "Toca el botón para ver la información de tu zona.": "Tap the button to see info for your area.",
+ "◎ Mi posición": "◎ My position",
+ "◎ Obtener mi posición": "◎ Get my position",
+ "Tu zona": "Your area",
+ "Lejos de las caletas de la lista": "Far from the listed coves",
+ "Buscando tu posición…": "Finding your position…",
+ "Pronóstico de la zona donde estás ahora (GPS)": "Forecast for where you are now (GPS)",
+ "No se pudo obtener tu posición. Activa el GPS y el permiso de ubicación de Kayak Seguro, y prueba con cielo despejado.": "Couldn't get your position. Turn on GPS and Kayak Seguro's location permission, and try under open sky.",
+ "Se necesita tu posición GPS para el pronóstico de marea de tu zona: toca «Obtener mi posición».": "Your GPS position is needed for your area's tide forecast: tap “Get my position”.",
+ "Mi posición": "My position",
+ "recién": "just now",
  "Falta instalar la actualización de Kayak Seguro en Supabase (versión 1.3). Avísale al administrador.": "The Kayak Seguro update (version 1.3) is not installed in Supabase yet. Let the administrator know.",
  "Falta instalar una actualización de la base de datos de Kayak Seguro en Supabase. Avísale al administrador.": "A Kayak Seguro database update is not installed in Supabase yet. Let the administrator know.",
  "En el mar": "At sea",
@@ -1267,6 +1279,9 @@ const EN = {
 
 // Trozos fijos de textos con datos variables ("Te quedan 3 días…")
 const EN_FRAGMENTS = {
+ "Cerca de ": "Near ",
+ "Mi posición · ": "My position · ",
+ " · a ": " · ",
  " nudos (": " knots (",
  " remando a ": " paddling at ",
  "1. Toca los dos extremos de la referencia (": "1. Tap both ends of the reference (",

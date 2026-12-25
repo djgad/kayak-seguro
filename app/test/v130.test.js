@@ -109,3 +109,19 @@ test('bote en el mapa: distancia, dirección, velocidad en nudos y tiempo en el 
   assert.strictEqual(durationText(125), '2 h 5 min');
   assert.strictEqual(kayakerInfo({ userId: 'z' }, me, now), null);
 });
+
+test('tu zona: caleta más cercana, distancia y antigüedad del GPS', () => {
+  const { zoneSummary, nearestPlace, ageText } = require('../src/zoneLogic');
+  const now = Date.parse('2026-12-25T12:00:00Z');
+  const z = zoneSummary({ lat: -33.03, lon: -71.62, accuracy: 9.6, t: '2026-12-25T11:57:00Z' }, now);
+  assert.ok(z.title.startsWith('En ') || z.title.startsWith('Cerca de '));
+  assert.match(z.coords, /^-33,03000, -71,62000 · ± 10 m · hace 3 min$/);
+  assert.strictEqual(z.stale, false);
+  const n = nearestPlace(-18.48, -70.31);
+  assert.strictEqual(n.place.id, 'arica');
+  const far = zoneSummary({ lat: -25, lon: -100 }, now);
+  assert.strictEqual(far.title, 'Tu zona');
+  assert.strictEqual(far.place, null);
+  assert.strictEqual(zoneSummary(null), null);
+  assert.strictEqual(ageText('2026-12-25T09:00:00Z', now), 'hace 3 h');
+});

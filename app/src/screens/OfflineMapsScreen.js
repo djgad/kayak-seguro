@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import KayakMap from '../components/MapView';
 import { Banner, BigButton, Card, Chip, Header } from '../components/ui';
+import LocateBar from '../components/LocateBar';
 import { colors, sizes } from '../theme';
 import { getCurrentPosition } from '../location';
 import { deleteZone, downloadZone, rangesOfZones, tileConfig, zoneLayer } from '../tiles';
@@ -13,7 +14,7 @@ import { currentMapPrefs, updateMapPrefs } from '../mapPrefs';
 
 const RADII = [3, 5, 10];
 
-export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack, isAdmin = false }) {
+export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack, isAdmin = false, onLocate }) {
   const mapRef = useRef(null);
   const [gps, setGps] = useState(myPos ? { lat: myPos.lat, lon: myPos.lon } : null);
   const [gpsError, setGpsError] = useState(null);
@@ -119,6 +120,17 @@ export default function OfflineMapsScreen({ myPos, zones, onZonesChanged, onBack
   return (
     <View style={styles.root}>
       <Header title="Mapas sin conexión" onBack={downloading ? undefined : onBack} />
+      {!downloading ? (
+        <LocateBar
+          compact
+          position={gps ? { ...(myPos || {}), lat: gps.lat, lon: gps.lon } : null}
+          onLocate={async () => {
+            const p = onLocate ? await onLocate() : null;
+            if (p) setGps({ lat: p.lat, lon: p.lon });
+            return p;
+          }}
+        />
+      ) : null}
       <View style={land ? styles.split : styles.flex}>
       <View style={land ? styles.mapSide : styles.mapBox}>
         <KayakMap

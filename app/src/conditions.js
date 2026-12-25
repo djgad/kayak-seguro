@@ -45,3 +45,20 @@ export async function quickPoint({ ask = false } = {}) {
     return null;
   }
 }
+
+// v1.3.4: posición NUEVA para el botón "Obtener mi posición" (pide permiso si falta). Si el GPS no responde en
+// 20 s, usa la última conocida de menos de 2 min. Devuelve null si no hay permiso ni posición.
+export async function freshPoint() {
+  try {
+    let perm = await Location.getForegroundPermissionsAsync();
+    if (!perm.granted && perm.canAskAgain !== false && (await ensureLocationDisclosure())) perm = await Location.requestForegroundPermissionsAsync();
+    if (!perm.granted) return null;
+    const timeout = new Promise((resolve) => setTimeout(() => resolve(null), 20000));
+    const loc = await Promise.race([Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }), timeout]);
+    if (loc) return locationToPoint(loc);
+    const last = await Location.getLastKnownPositionAsync({ maxAge: 2 * 60000 });
+    return last ? locationToPoint(last) : null;
+  } catch {
+    return null;
+  }
+}

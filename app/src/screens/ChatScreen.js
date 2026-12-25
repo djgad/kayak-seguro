@@ -36,6 +36,7 @@ import {
   ttlText,
 } from '../chatLogic';
 import Avatar from '../components/Avatar';
+import LocateBar from '../components/LocateBar';
 
 const RECORDING_OPTIONS = { ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true };
 const BARS = 18;
@@ -369,11 +370,8 @@ export default function ChatScreen({
 
   const messagesArea = (
     <>
-      {!position ? (
-        <Pressable onPress={onRequestPosition} style={styles.noGps} accessibilityRole="button">
-          <Text style={styles.noGpsText}>📡 Necesitamos tu posición GPS para el chat. Toca para activarla.</Text>
-        </Pressable>
-      ) : null}
+      {/* v1.3.4: tu zona y el botón para actualizar la posición (el chat muestra a quienes están cerca de ella) */}
+      <LocateBar compact position={position} onLocate={onRequestPosition} />
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
       <FlatList

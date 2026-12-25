@@ -2,6 +2,7 @@
 // y fase de la luna calculada en el teléfono (funciona sin internet).
 import React, { useEffect, useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import LocateBar from '../components/LocateBar';
 import { Banner, BigButton, Card, Header } from '../components/ui';
 import { MoonIcon, TideChart, TideRow } from '../components/TideMoon';
 import { colors, sizes, type } from '../theme';
@@ -10,7 +11,7 @@ import { formatUTM } from '../lib/utm';
 import { TIDE_NOTE, daysText, moonInfo, tideHeightText, tideSummary } from '../tideMoonLogic';
 import { relativeTimeEs } from '../chatLogic';
 
-export default function TidesScreen({ tides, loading, position, onRefresh, onRequestPosition, onOpenForecast, onBack }) {
+export default function TidesScreen({ tides, loading, position, onRefresh, onRequestPosition, onLocate, onOpenForecast, onBack }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const iv = setInterval(() => setNow(Date.now()), 60000);
@@ -35,6 +36,9 @@ export default function TidesScreen({ tides, loading, position, onRefresh, onReq
     <View style={styles.root}>
       <Header title="Mareas y luna" icon="🌊" onBack={onBack} />
       <ScrollView contentContainerStyle={[styles.body, land && styles.bodyLand]} refreshControl={<RefreshControl refreshing={!!loading} onRefresh={onRefresh} />}>
+        <View style={land ? { width: '100%' } : null}>
+          <LocateBar position={position} onLocate={onLocate || onRequestPosition} />
+        </View>
         {onOpenForecast ? (
           <View style={land ? { width: '100%' } : null}>
             <BigButton title="🗓️ Mareas, luna y tiempo de lunes a domingo en todo Chile" variant="secondary" onPress={onOpenForecast} />
@@ -45,8 +49,7 @@ export default function TidesScreen({ tides, loading, position, onRefresh, onReq
             <Text style={styles.label}>Marea</Text>
             {!position && !tides ? (
               <>
-                <Text style={styles.p}>Se necesita tu posición GPS para el pronóstico de marea de tu zona.</Text>
-                <BigButton title="📍 Usar mi ubicación" variant="secondary" onPress={onRequestPosition} />
+                <Text style={styles.p}>Se necesita tu posición GPS para el pronóstico de marea de tu zona: toca «Obtener mi posición».</Text>
               </>
             ) : loading && !tides ? (
               <Text style={styles.p}>Cargando pronóstico de marea…</Text>

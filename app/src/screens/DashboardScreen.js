@@ -8,6 +8,7 @@ import Gradient from '../components/Gradient';
 import { LevelCard } from './GameScreen';
 import { TideMoonCard } from '../components/TideMoon';
 import { useTutorialTarget } from '../components/Tutorial';
+import LocateBar from '../components/LocateBar';
 import { colors, gradients, shadow, shadowSoft, sizes, type } from '../theme';
 import { emergencyReasonText, formatClockDay, formatPhone, statusInfo } from '../logic';
 
@@ -135,6 +136,8 @@ export default function DashboardScreen({
   moon,
   tides,
   tidesLoading,
+  position,
+  onLocate,
 }) {
   const st = statusInfo(trip ? trip.status : 'none');
   const firstName = ((user && user.name) || '').split(' ')[0];
@@ -212,6 +215,8 @@ export default function DashboardScreen({
 
       {noContacts ? <Banner tone="danger" text="Agrega al menos un contacto de emergencia antes de zarpar." /> : null}
 
+      {/* v1.3.4: tu zona; el botón actualiza el GPS, el tiempo de la barra superior y la marea */}
+      {onLocate ? <LocateBar position={position} onLocate={onLocate} /> : null}
       {!wide && moon ? <TideMoonCard moon={moon} tides={tides} loading={tidesLoading} onPress={onTides} target={tTides} /> : null}
 
       <SectionTitle>Accesos rápidos</SectionTitle>

@@ -6,6 +6,7 @@ import { ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, ScrollVi
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Banner, BigButton, Card, Header } from '../components/ui';
 import { colors, sizes } from '../theme';
+import { zoneSummary } from '../zoneLogic';
 import { cardinal } from '../conditionsLogic';
 import {
   CHILE_PLACES,
@@ -53,7 +54,7 @@ function clock(ms) {
   }
 }
 
-function PlacePicker({ visible, position, onPick, onClose }) {
+function PlacePicker({ visible, position, onPick, onPickMe, onClose }) {
   const [q, setQ] = useState('');
   const [results, setResults] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -98,10 +99,14 @@ function PlacePicker({ visible, position, onPick, onClose }) {
           keyExtractor={(p) => p.id}
           contentContainerStyle={{ padding: sizes.pad, paddingTop: 6 }}
           ListHeaderComponent={
-            position ? (
-              <Pressable onPress={() => onPick({ id: 'me', name: 'Mi posición', region: '', lat: position.lat, lon: position.lon })} style={styles.placeRow} accessibilityRole="button">
-                <Text style={styles.placeName}>📍 Mi posición</Text>
-                <Text style={styles.placeRegion}>Donde estás ahora</Text>
+            position || onPickMe ? (
+              <Pressable
+                onPress={() => (onPickMe ? onPickMe() : onPick({ id: 'me', name: 'Mi posición', region: '', lat: position.lat, lon: position.lon }))}
+                style={styles.placeRow}
+                accessibilityRole="button"
+              >
+                <Text style={styles.placeName}>◎ Obtener mi posición</Text>
+                <Text style={styles.placeRegion}>Pronóstico de la zona donde estás ahora (GPS)</Text>
               </Pressable>
             ) : null
           }
@@ -172,7 +177,7 @@ function DayCard({ day }) {
   );
 }
 
-export default function ForecastScreen({ position, onBack }) {
+export default function ForecastScreen({ position, onLocate, onBack }) {
   const [place, setPlace] = useState(null);
   const [picker, setPicker] = useState(false);
   const [week, setWeek] = useState(0);
@@ -229,6 +234,21 @@ export default function ForecastScreen({ position, onBack }) {
     AsyncStorage.setItem(PLACE_KEY, JSON.stringify(p)).catch(() => {});
   };
 
+  // v1.3.4: GPS nuevo y pronóstico de esa zona
+  const [locating, setLocating] = useState(false);
+  const pickMe = async () => {
+    setPicker(false);
+    setLocating(true);
+    try {
+      const p = onLocate ? await onLocate() : position;
+      if (!p) return;
+      const z = zoneSummary(p);
+      pick({ id: 'me', name: z ? `Mi posición · ${z.title}` : 'Mi posición', region: z ? z.detail : '', lat: p.lat, lon: p.lon });
+    } finally {
+      setLocating(false);
+    }
+  };
+
   return (
     <View style={styles.root}>
       <Header title="Pronóstico semanal" icon="🗓️" onBack={onBack} />
@@ -243,6 +263,7 @@ export default function ForecastScreen({ position, onBack }) {
           </View>
           <Text style={styles.change}>Cambiar ›</Text>
         </Pressable>
+        <BigButton title={locating ? 'Buscando tu posición…' : '◎ Obtener mi posición'} variant="secondary" onPress={pickMe} loading={locating} disabled={locating} />
 
         <View style={styles.weekTabs}>
           {[
@@ -265,7 +286,7 @@ export default function ForecastScreen({ position, onBack }) {
           Datos: Open-Meteo.com (CC BY 4.0). Viento en nudos; la marea es un pronóstico referencial: para navegar usa las tablas del SHOA. Revisa también el estado del puerto en la Capitanía.
         </Text>
       </ScrollView>
-      <PlacePicker visible={picker} position={position} onPick={pick} onClose={() => setPicker(false)} />
+      <PlacePicker visible={picker} position={position} onPick={pick} onPickMe={pickMe} onClose={() => setPicker(false)} />
     </View>
   );
 }
