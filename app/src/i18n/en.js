@@ -3,6 +3,10 @@
 'use strict';
 
 const EN = {
+ "Hay una versión nueva": "A new version is available",
+ "Actualizar ahora": "Update now",
+ "Más tarde": "Later",
+ "Si lo dejas para después, sigue el botón ⬇ arriba junto a la hora.": "If you leave it for later, the ⬇ button stays at the top next to the clock.",
  "Entraron hoy": "Signed in today",
  "📧 Aviso por correo cuando alguien se conecta": "📧 Email notice when someone connects",
  "Te llega el nombre y la hora (Chile), nunca la ubicación. Tus propias conexiones de administrador no avisan.": "You get the name and time (Chile), never the location. Your own admin sign-ins don't notify.",
@@ -1289,6 +1293,10 @@ const EN = {
 
 // Trozos fijos de textos con datos variables ("Te quedan 3 días…")
 const EN_FRAGMENTS = {
+ "Tienes la ": "You have ",
+ " y ya está la ": " and version ",
+ ". Tus datos, contactos y capturas se mantienen.": " is out. Your data, contacts and catches are kept.",
+ "Descargando… ": "Downloading… ",
  "Enviados hoy: ": "Sent today: ",
  " · en cola: ": " · queued: ",
  "Último error: ": "Last error: ",

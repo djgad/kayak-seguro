@@ -85,6 +85,7 @@ import PiqueScreen from './src/screens/PiqueScreen';
 import TidesScreen from './src/screens/TidesScreen';
 import ForecastScreen from './src/screens/ForecastScreen';
 import RankingScreen from './src/screens/RankingScreen';
+import UpdatePrompt from './src/components/UpdatePrompt';
 import SpotsScreen from './src/screens/SpotsScreen';
 import SpotForm from './src/components/SpotForm';
 
@@ -622,6 +623,9 @@ export default function App() {
   // v0.9.4: aviso pequeño en la cabecera cuando hay una versión nueva (en vez de una ventana que interrumpe).
   // Se revisa al abrir y cada 6 h con la app en primer plano; la "×" lo oculta hasta la siguiente versión.
   const [updateInfo, setUpdateInfo] = useState(null);
+  // v1.3.7: además, una ventana al abrir la app (una vez por apertura y fuera de un zarpe)
+  const [updatePrompt, setUpdatePrompt] = useState(null);
+  const updatePromptShown = useRef(false);
   const lastUpdateCheck = useRef(0);
   useEffect(() => {
     if (!token || !selfUpdateEnabled || !appActive) return undefined;
@@ -632,8 +636,12 @@ export default function App() {
         const r = await checkForUpdate();
         const dismissed = await storage.getUpdateDismissed().catch(() => null);
         setUpdateInfo(showUpdateBadge(r, dismissed) ? r.release : null);
+        if (r && r.available && r.release && !tripRef.current && !updatePromptShown.current) {
+          updatePromptShown.current = true;
+          setUpdatePrompt(r.release);
+        }
       } catch {}
-    }, 8000);
+    }, 4000);
     return () => clearTimeout(tm);
   }, [token, appActive]);
 
@@ -1975,6 +1983,7 @@ export default function App() {
             <Text style={styles.toastText}>{xpToast}</Text>
           </View>
         ) : null}
+        <UpdatePrompt release={updatePrompt && !trip && token ? updatePrompt : null} onLater={() => setUpdatePrompt(null)} />
         {showDrawer ? (
           <Drawer
             open={drawerOpen}
