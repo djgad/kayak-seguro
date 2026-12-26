@@ -3,6 +3,7 @@
 'use strict';
 
 const EN = {
+ "Tallas: bronce por registrar la talla; plata desde una talla de base de cada especie (madurez, mínimo legal o talla común, según Sernapesca, FishBase y estudios chilenos); diamante cerca del máximo conocido de la especie; oro y platino entre ambos. Cuando una especie tenga 20 capturas medidas en la app, la plata pasa a ser el promedio de los usuarios. Toca una medalla para ver los centímetros. Colección: 1, 5, 15, 30 y 50 capturas de la especie.": "Sizes: bronze for logging the length; silver from a base length for each species (maturity, legal minimum or common size, from Sernapesca, FishBase and Chilean studies); diamond near the species' known maximum; gold and platinum in between. Once a species has 20 measured catches in the app, silver becomes the users' average. Tap a medal to see the centimeters. Collection: 1, 5, 15, 30 and 50 catches of the species.",
  "Hay una versión nueva": "A new version is available",
  "Actualizar ahora": "Update now",
  "Más tarde": "Later",
@@ -1293,6 +1294,8 @@ const EN = {
 
 // Trozos fijos de textos con datos variables ("Te quedan 3 días…")
 const EN_FRAGMENTS = {
+ " (plata = promedio en la app: ": " (silver = app average: ",
+ "tallas de referencia": "reference sizes",
  "Tienes la ": "You have ",
  " y ya está la ": " and version ",
  ". Tus datos, contactos y capturas se mantienen.": " is out. Your data, contacts and catches are kept.",

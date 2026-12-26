@@ -114,7 +114,7 @@ export default function GameScreen({ game, loading, error, onRefresh, onBack }) 
             ))}
           </View>
           <Text style={styles.small}>
-            Tallas: bronce por registrar la talla; plata si tu mejor captura iguala el promedio de esa especie entre los usuarios; oro si lo supera en 15 %, platino en 30 % y diamante en 50 %. Colección: 1, 5, 15, 30 y 50 capturas de la especie.
+            Tallas: bronce por registrar la talla; plata desde una talla de base de cada especie (madurez, mínimo legal o talla común, según Sernapesca, FishBase y estudios chilenos); diamante cerca del máximo conocido de la especie; oro y platino entre ambos. Cuando una especie tenga 20 capturas medidas en la app, la plata pasa a ser el promedio de los usuarios. Toca una medalla para ver los centímetros. Colección: 1, 5, 15, 30 y 50 capturas de la especie.
           </Text>
         </Card>
 

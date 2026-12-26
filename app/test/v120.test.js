@@ -5,19 +5,26 @@ const assert = require('node:assert');
 const G = require('../src/gameLogic.js');
 const W = require('../src/weekForecastLogic.js');
 
-test('Tallas: niveles según el promedio de la especie entre usuarios', () => {
-  const stats = G.parseSizeStats({ species_size_stats: { corvina: { avg: 40, n: 3 }, 'Corvina ': { avg: 40, n: 3 }, jurel: { avg: 25, n: 2 } } });
+test('Tallas: cortes por especie con fuentes; el promedio de usuarios recién con 20 capturas (v1.3.8)', () => {
+  const stats = G.parseSizeStats({ species_size_stats: { corvina: { avg: 40, n: 3 }, 'Corvina ': { avg: 40, n: 3 }, jurel: { avg: 45, n: 25 } } });
   assert.deepStrictEqual(stats.corvina, { avg: 40, n: 6 });
-  assert.strictEqual(G.referenceSize('corvina', stats).cm, 40);
-  assert.strictEqual(G.referenceSize('jurel', stats).fromUsers, false); // menos de 5 capturas: talla de referencia
-  const st = G.gameState([{ species: 'Corvina', sizeCm: 61 }], stats);
+  assert.strictEqual(G.referenceSize('corvina', stats).fromUsers, false); // menos de 20: tabla
+  const c = G.sizeThresholds('corvina', stats);
+  assert.deepStrictEqual([c.plata, c.oro, c.platino, c.diamante], [55, 64, 74, 83]);
+  const j = G.sizeThresholds('jurel', stats); // 25 capturas: plata = promedio
+  assert.strictEqual(j.fromUsers, true);
+  assert.strictEqual(j.plata, 45);
+  assert.strictEqual(j.diamante, 63);
+  assert.ok(j.diamante <= G.SIZE_TABLE.jurel.max);
+  // promedio muy alto: la plata no se acerca al diamante y el diamante no pasa del máximo
+  const hi = G.sizeThresholds('pejerrey', { pejerrey: { avg: 30, n: 40 } });
+  assert.ok(hi.plata < hi.oro && hi.oro < hi.platino && hi.platino < hi.diamante && hi.diamante <= 20);
+  for (const [k, t] of Object.entries(G.SIZE_TABLE)) assert.ok(t.plata < t.diamante && t.diamante <= t.max, k);
+  const st = G.gameState([{ species: 'Corvina', sizeCm: 65 }], stats);
   const tiers = st.medals.filter((m) => m.id.startsWith('size:corvina:') && m.unlocked).map((m) => m.tier);
-  assert.deepStrictEqual(tiers, ['bronce', 'plata', 'oro', 'platino', 'diamante']); // 61 / 40 = 1,53
-  const st2 = G.gameState([{ species: 'Corvina', sizeCm: 47 }], stats);
-  const t2 = st2.medals.filter((m) => m.id.startsWith('size:corvina:') && m.unlocked).map((m) => m.tier);
-  assert.deepStrictEqual(t2, ['bronce', 'plata', 'oro']); // 47 / 40 = 1,175
-  const oro = st2.medals.find((m) => m.id === 'size:corvina:platino');
-  assert.ok(oro.howTo.includes('52 cm'));
+  assert.deepStrictEqual(tiers, ['bronce', 'plata', 'oro']);
+  const pl = st.medals.find((m) => m.id === 'size:corvina:platino');
+  assert.ok(pl.howTo.includes('74 cm'));
   // sin talla no hay medalla de talla
   assert.strictEqual(G.gameState([{ species: 'Corvina' }], stats).medals.find((m) => m.id === 'size:corvina:bronce').unlocked, false);
 });

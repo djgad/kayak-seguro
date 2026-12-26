@@ -57,17 +57,48 @@ const TIERS = [
   { id: 'diamante', need: 50 },
 ].map((t) => ({ ...t, label: TIER_STYLE[t.id].label, color: TIER_STYLE[t.id].color, light: TIER_STYLE[t.id].light }));
 
-// Tallas: tu mejor captura comparada con el promedio (ratio = talla / promedio). Bronce: cualquier captura medida.
-const SIZE_TIERS = [
-  { id: 'bronce', ratio: 0 },
-  { id: 'plata', ratio: 1.0 },
-  { id: 'oro', ratio: 1.15 },
-  { id: 'platino', ratio: 1.3 },
-  { id: 'diamante', ratio: 1.5 },
-];
-// Talla de referencia (cm) mientras no haya al menos 5 capturas medidas de la especie en la app
-const SIZE_REF = { corvina: 50, lenguado: 40, cabinza: 28, rollizo: 30, jurel: 30, pejerrey: 24, sierra: 60, vieja: 32, congrio: 70, otra: 35 };
-const MIN_STATS = 5;
+// Tallas (v1.3.8): 5 medallas por especie. Bronce: cualquier captura medida. Plata: talla de base con fuente
+// (madurez, mínimo legal o talla común). Diamante: ~90 % del máximo conocido. Oro y platino, repartidos entre ambos.
+const SIZE_TIERS = [{ id: 'bronce' }, { id: 'plata' }, { id: 'oro' }, { id: 'platino' }, { id: 'diamante' }];
+// cm; max = máximo conocido de la especie (fuente en src). Referencias, no tallas oficiales salvo donde se indica.
+const SIZE_TABLE = {
+  corvina: { plata: 55, diamante: 83, max: 92, src: 'Plata: madurez L50 54,8 cm (informe FIC Atacama 2018). Máx. 92 cm (FishBase).' },
+  lenguado: { plata: 40, diamante: 63, max: 70, src: 'Plata: talla mínima desde 2025 (resumen de la Res. Ex. 443/2025). Máx. 70 cm (FishBase).' },
+  rollizo: { plata: 34, diamante: 43, max: 48, src: 'Plata: talla común; máx. 48 cm (Sernapesca).' },
+  vieja: { plata: 50, diamante: 58, max: 64.6, src: 'Plata: adulto 50-60 cm (Sernapesca). Máx. 64,6 cm (FishBase).' },
+  sierra: { plata: 75, diamante: 81, max: 90, src: 'Plata: talla común (FishBase). Máx. 90 cm después de 10 años (Sernapesca).' },
+  jurel: { plata: 41, diamante: 63, max: 70, src: 'Plata: madurez 40,5 cm. Máx. 70 cm (FishBase).' },
+  congrio: { plata: 100, diamante: 135, max: 150, src: 'Plata: adulto 100 cm (Sernapesca). Máx. 150 cm (FishBase).' },
+  pejerrey: { plata: 14, diamante: 18, max: 20, src: 'Plata: madurez 14 cm (FishBase). Máx. 20 cm (Sernapesca).' },
+  cabinza: { plata: 28, diamante: 54, max: 60, src: 'Plata: sin talla clara en las fuentes. Máx. 60 cm (FishBase).' },
+  otra: { plata: 35, diamante: 60, max: 80, src: 'Especie sin tabla propia.' },
+};
+// Compatibilidad: talla de base por especie
+const SIZE_REF = Object.fromEntries(Object.entries(SIZE_TABLE).map(([k, v]) => [k, v.plata]));
+// El promedio de los usuarios reemplaza la talla de plata recién con 20 capturas medidas de la especie
+const MIN_STATS = 20;
+
+// Cortes en cm de una especie. Con el promedio de la app, la plata es ese promedio (sin acercarse al diamante, que
+// nunca pasa el máximo de la especie).
+function sizeThresholds(key, stats) {
+  const t = SIZE_TABLE[key] || SIZE_TABLE.otra;
+  const ref = referenceSize(key, stats);
+  const diamante = t.diamante;
+  const plata = Math.round(Math.min(ref.cm, diamante * 0.92, diamante - 3));
+  const step = (diamante - plata) / 3;
+  const oro = Math.max(plata + 1, Math.round(plata + step));
+  const platino = Math.min(diamante - 1, Math.max(oro + 1, Math.round(plata + 2 * step)));
+  return {
+    bronce: 0,
+    plata,
+    oro,
+    platino,
+    diamante,
+    fromUsers: ref.fromUsers,
+    max: t.max,
+    src: t.src,
+  };
+}
 
 // Rangos por tramo de niveles (desde el nivel indicado hasta el siguiente tramo).
 const RANKS = [
@@ -227,13 +258,12 @@ function sizeMedals(catches, stats) {
   const out = [];
   for (const key of SPECIES_KEYS) {
     const name = SPECIES_NAMES[key][0];
-    const ref = referenceSize(key, stats);
+    const th = sizeThresholds(key, stats);
     const top = best[key] || 0;
-    const ratio = top && ref.cm ? top / ref.cm : 0;
-    const refText = ref.fromUsers ? `promedio en la app: ${Math.round(ref.cm)} cm` : `talla de referencia: ${Math.round(ref.cm)} cm`;
+    const refText = th.fromUsers ? `plata = promedio en la app: ${th.plata} cm` : `tallas de referencia`;
     for (const t of SIZE_TIERS) {
-      const needCm = t.ratio > 0 ? Math.ceil(ref.cm * t.ratio) : 0;
-      const unlocked = top > 0 && ratio >= t.ratio;
+      const needCm = th[t.id];
+      const unlocked = top > 0 && top >= needCm;
       out.push({
         id: `size:${key}:${t.id}`,
         kind: 'size',
@@ -247,7 +277,7 @@ function sizeMedals(catches, stats) {
         have: top,
         unlocked,
         howTo:
-          t.ratio === 0
+          needCm === 0
             ? unlocked
               ? `Ganada: registraste una ${name.toLowerCase()} con su talla.`
               : `Registra una captura de ${name.toLowerCase()} con su talla en cm.`
@@ -470,6 +500,8 @@ module.exports = {
   TIER_ORDER,
   SIZE_TIERS,
   SIZE_REF,
+  SIZE_TABLE,
+  sizeThresholds,
   RANKS,
   ACHIEVEMENTS,
   WEEKLY,
