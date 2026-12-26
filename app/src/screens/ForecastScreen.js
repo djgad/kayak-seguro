@@ -165,16 +165,31 @@ function DayCard({ day }) {
       ) : (
         <Text style={styles.line}>Sin pronóstico para este día.</Text>
       )}
+      {/* v1.3.6: cada dato es un bloque que no se corta (la "m" queda con su número y la hora con su ícono) */}
       {day.tides && day.tides.length ? (
-        <Text style={styles.line}>
-          {day.tides.map((t, i) => `${i ? '   ' : ''}${t.type === 'high' ? '▲' : '▼'} ${clock(t.t)} ${dec1(t.h)} m`).join('')}
-        </Text>
+        <View style={styles.chunks}>
+          {day.tides.map((t, i) => (
+            <Text key={i} style={styles.line} numberOfLines={1}>
+              {`${t.type === 'high' ? '▲' : '▼'} ${clock(t.t)} ${dec1(t.h)}\u00A0m`}
+            </Text>
+          ))}
+        </View>
       ) : null}
-      <Text style={styles.lineSoft}>
-        {day.moon.emoji} {day.moon.name} ({day.moon.illuminationPct} %)
-        {day.sunrise ? `  ·  🌅 ${day.sunrise}` : ''}
-        {day.sunset ? `  🌇 ${day.sunset}` : ''}
-      </Text>
+      <View style={styles.chunks}>
+        <Text style={styles.lineSoft} numberOfLines={1}>
+          {`${day.moon.emoji} ${day.moon.name} (${day.moon.illuminationPct}\u00A0%)`}
+        </Text>
+        {day.sunrise ? (
+          <Text style={styles.lineSoft} numberOfLines={1}>
+            {`🌅\u00A0${day.sunrise}`}
+          </Text>
+        ) : null}
+        {day.sunset ? (
+          <Text style={styles.lineSoft} numberOfLines={1}>
+            {`🌇\u00A0${day.sunset}`}
+          </Text>
+        ) : null}
+      </View>
     </Card>
   );
 }
@@ -295,6 +310,7 @@ export default function ForecastScreen({ position, onLocate, onBack }) {
 
 const styles = StyleSheet.create({
   dayCard: { overflow: 'hidden' },
+  chunks: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 0 },
   root: { flex: 1, backgroundColor: colors.bg },
   body: { padding: sizes.pad, paddingBottom: 40 },
   small: { fontSize: sizes.fontSmall, color: colors.textSoft, lineHeight: 19, marginVertical: 8 },

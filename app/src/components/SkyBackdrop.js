@@ -1,8 +1,8 @@
 // v1.3.5 — Fondo dibujado de la tarjeta de cada día del pronóstico semanal según el cielo: sol (despejado), sol y
 // nube (parcial), nubes (nublado), bancos de niebla, lluvia, nieve y tormenta. Va a la derecha y suave, para que
 // los datos de la tarjeta se sigan leyendo bien. Dibujos propios con SVG.
-import React from 'react';
-import { StyleSheet } from 'react-native';
+import React, { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Polygon, Rect, Stop } from 'react-native-svg';
 
 const TINT = {
@@ -99,10 +99,25 @@ function Scene({ kind }) {
 }
 
 export default function SkyBackdrop({ kind, dark = false }) {
+  const [size, setSize] = useState(null);
   if (!kind || !TINT[kind]) return null;
+  const onLayout = (e) => {
+    const w = Math.ceil(e.nativeEvent.layout.width);
+    const h = Math.ceil(e.nativeEvent.layout.height);
+    if (!size || size.w !== w || size.h !== h) setSize({ w, h });
+  };
+  return (
+    <View style={StyleSheet.absoluteFill} onLayout={onLayout} pointerEvents="none">
+      {size ? <Art kind={kind} dark={dark} w={size.w} h={size.h} /> : null}
+    </View>
+  );
+}
+
+// Mide como la tarjeta (sin "100%", que a veces queda con el tamaño anterior)
+function Art({ kind, dark, w, h }) {
   const [a, b] = TINT[kind];
   return (
-    <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" viewBox="0 0 400 220" preserveAspectRatio="xMaxYMin slice" pointerEvents="none">
+    <Svg width={w} height={h} viewBox="0 0 400 220" preserveAspectRatio="xMaxYMin slice" pointerEvents="none">
       <Defs>
         <LinearGradient id={`sky-${kind}`} x1="1" y1="0" x2="0.35" y2="0.6">
           <Stop offset="0" stopColor={a} stopOpacity={dark ? 0.32 : 0.28} />
